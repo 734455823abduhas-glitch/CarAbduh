@@ -248,7 +248,8 @@ export class ProceduralAudio {
   public updateSkid(intensity: number, isDirt: boolean): void {
     if (!this.initialized || !this.ctx || !this.skidGain || !this.skidFilter) return;
     const now = this.ctx.currentTime;
-    if (intensity > 0 && this.playClip('skid', Math.min(0.24, intensity * 0.24), true, isDirt ? 0.86 : 1)) {
+    if (intensity <= 0.01) this.stopClip('skid');
+    if (intensity > 0.01 && this.playClip('skid', Math.min(0.24, intensity * 0.24), true, isDirt ? 0.86 : 1)) {
       this.skidGain.gain.setTargetAtTime(0, now, 0.06);
       return;
     }
