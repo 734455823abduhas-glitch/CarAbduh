@@ -74,9 +74,24 @@ jobs:
 
           echo "Web build verified."
 
-      - name: Initialize Capacitor Configuration
+      - name: Create Capacitor JSON Configuration
+        shell: bash
         run: |
-          npx cap init "CarAbduh" "com.bravo.carabduh" --web-dir=dist
+          set -euo pipefail
+
+          # Use JSON deliberately: the generated TypeScript config is parsed
+          # through the CLI's TypeScript loader and can fail with newer TS releases.
+          rm -f capacitor.config.ts capacitor.config.js capacitor.config.mjs
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.bravo.carabduh",
+            "appName": "CarAbduh",
+            "webDir": "dist"
+          }
+          EOF
+
+          test -s capacitor.config.json
+          cat capacitor.config.json
 
       - name: Generate Android Project
         run: npx cap add android
