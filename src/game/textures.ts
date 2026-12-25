@@ -25,6 +25,7 @@ export interface ProceduralTextureSet {
   signCurve: THREE.CanvasTexture;
   signSlope: THREE.CanvasTexture;
   signFuel: THREE.CanvasTexture;
+  fuelBanner: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -444,6 +445,42 @@ function makeSignCanvas(kind: 'bump' | 'curve' | 'slope' | 'fuel'): HTMLCanvasEl
   return c;
 }
 
+/** لوحة مضيئة لمحطات الوقود اليمنية */
+function makeFuelBannerCanvas(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 512, 0);
+  grad.addColorStop(0, '#0f3622');
+  grad.addColorStop(0.5, '#195434');
+  grad.addColorStop(1, '#0f3622');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 128);
+  ctx.strokeStyle = '#f2c144';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, 504, 120);
+
+  // أيقونة مضخة صغيرة على اليمين واليسار
+  ctx.fillStyle = '#f2c144';
+  ctx.fillRect(28, 34, 28, 56);
+  ctx.fillRect(456, 34, 28, 56);
+  ctx.fillStyle = '#14442b';
+  ctx.fillRect(33, 42, 18, 18);
+  ctx.fillRect(461, 42, 18, 18);
+
+  ctx.fillStyle = '#fff5dc';
+  ctx.font = 'bold 44px Cairo, Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('محطة وقود / بترول', 256, 52);
+
+  ctx.fillStyle = '#ffd670';
+  ctx.font = 'bold 22px Cairo, Arial, sans-serif';
+  ctx.fillText('ديزل • بنزين • إصلاح سريع', 256, 94);
+  return c;
+}
+
 export function createProceduralTextures(anisotropy: number): ProceduralTextureSet {
   const asphalt = makeAsphaltSet(false, anisotropy);
   const wornAsphalt = makeAsphaltSet(true, anisotropy);
@@ -463,10 +500,12 @@ export function createProceduralTextures(anisotropy: number): ProceduralTextureS
   const signCurve = finalizeTexture(makeSignCanvas('curve'), anisotropy, 1, 1, true);
   const signSlope = finalizeTexture(makeSignCanvas('slope'), anisotropy, 1, 1, true);
   const signFuel = finalizeTexture(makeSignCanvas('fuel'), anisotropy, 1, 1, true);
+  const fuelBanner = finalizeTexture(makeFuelBannerCanvas(), anisotropy, 1, 1, true);
   signBump.wrapS = signBump.wrapT = THREE.ClampToEdgeWrapping;
   signCurve.wrapS = signCurve.wrapT = THREE.ClampToEdgeWrapping;
   signSlope.wrapS = signSlope.wrapT = THREE.ClampToEdgeWrapping;
   signFuel.wrapS = signFuel.wrapT = THREE.ClampToEdgeWrapping;
+  fuelBanner.wrapS = fuelBanner.wrapT = THREE.ClampToEdgeWrapping;
 
   const disposeSet = (s: SurfaceMaterialMaps) => {
     s.map.dispose();
@@ -488,6 +527,7 @@ export function createProceduralTextures(anisotropy: number): ProceduralTextureS
     signCurve,
     signSlope,
     signFuel,
+    fuelBanner,
     dispose: () => {
       disposeSet(asphalt);
       disposeSet(wornAsphalt);
@@ -502,6 +542,7 @@ export function createProceduralTextures(anisotropy: number): ProceduralTextureS
       signCurve.dispose();
       signSlope.dispose();
       signFuel.dispose();
+      fuelBanner.dispose();
     },
   };
 }

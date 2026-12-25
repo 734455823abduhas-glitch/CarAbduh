@@ -5,7 +5,19 @@
  */
 
 import * as THREE from 'three';
-import type {MinimapData, RoadHazard, RoadSurface, RouteId, RouteSpec} from './types';
+import type {FuelStationDef, MinimapData, RoadHazard, RoadSurface, RouteId, RouteSpec} from './types';
+
+export const FUEL_STATIONS_BY_ROUTE: Record<RouteId, FuelStationDef[]> = {
+  qabaytah: [
+    {id: 'fs_q1', name: 'محطة وادي حدابة', t: 0.22, side: 1},
+    {id: 'fs_q2', name: 'محطة سوق الخميس', t: 0.46, side: 1},
+    {id: 'fs_q3', name: 'محطة جبل الكحل', t: 0.79, side: 1},
+  ],
+  fariyat: [
+    {id: 'fs_f1', name: 'دكان بترول الشعب', t: 0.36, side: 1},
+    {id: 'fs_f2', name: 'محطة وادي الرمل', t: 0.68, side: 1},
+  ],
+};
 
 export const ROUTE_SPECS: Record<RouteId, RouteSpec> = {
   qabaytah: {
@@ -210,12 +222,22 @@ export interface TerrainHit {
   roughness: number;
 }
 
+export interface FuelStationWorld {
+  id: string;
+  name: string;
+  t: number;
+  side: -1 | 1;
+  position: THREE.Vector3;
+  yaw: number;
+}
+
 export class RoutePath {
   public readonly spec: RouteSpec;
   public readonly curve: THREE.CatmullRomCurve3;
   public readonly totalLength: number;
   public readonly sampleCount = 440;
   public readonly samples: RoadSample[] = [];
+  public readonly fuelStationsWorld: FuelStationWorld[] = [];
   public readonly minimap: MinimapData;
 
   private minX = 0;
@@ -239,6 +261,27 @@ export class RoutePath {
       const tangent = this.curve.getTangentAt(t).normalize();
       const right = new THREE.Vector3().crossVectors(tangent, up).normalize();
       this.samples.push({position, tangent, right, t, slope: tangent.y, surface: this.getSurfaceAt(t)});
+    }
+
+    // مواقع محطات الوقود الفعلية بجانب الطريق
+    const defs = FUEL_STATIONS_BY_ROUTE[spec.id] ?? [];
+    const tmpPos = new THREE.Vector3();
+    const tmpTan = new THREE.Vector3();
+    const tmpRgt = new THREE.Vector3();
+    for (const def of defs) {
+      this.sampleAt(def.t, tmpPos, tmpTan, tmpRgt);
+      const distOut = 4.6;
+      const sx = tmpPos.x + tmpRgt.x * def.side * (spec.roadWidth / 2 + distOut);
+      const sz = tmpPos.z + tmpRgt.z * def.side * (spec.roadWidth / 2 + distOut);
+      const sy = tmpPos.y + computeMountainTerrainDy(def.t, def.side, distOut, sx, sz);
+      this.fuelStationsWorld.push({
+        id: def.id,
+        name: def.name,
+        t: def.t,
+        side: def.side,
+        position: new THREE.Vector3(sx, sy, sz),
+        yaw: Math.atan2(-tmpTan.x, -tmpTan.z),
+      });
     }
 
     this.computeProjectionBounds();
@@ -458,12 +501,17 @@ export class RoutePath {
       return {name: cp.name, x: pr.x, y: pr.y, t: cp.t, hasFuel: cp.hasFuel};
     });
 
+    const fuelStations = this.fuelStationsWorld.map((fs) => {
+      const pr = this.projectWorldToMinimap(fs.position);
+      return {id: fs.id, name: fs.name, x: pr.x, y: pr.y, t: fs.t};
+    });
+
     const hazards = this.spec.hazards.map((h) => {
       const p = this.curve.getPointAt(h.t);
       const pr = this.projectWorldToMinimap(p);
       return {x: pr.x, y: pr.y, type: h.type, t: h.t};
     });
 
-    return {points, checkpoints, hazards};
+    return {points, checkpoints, fuelStations, hazards};
   }
 }

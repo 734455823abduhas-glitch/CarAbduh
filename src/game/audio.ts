@@ -16,6 +16,8 @@ export class ProceduralAudio {
   private hornGain: GainNode | null = null;
   private skidGain: GainNode | null = null;
   private skidFilter: BiquadFilterNode | null = null;
+  private fuelGain: GainNode | null = null;
+  private fuelOsc: OscillatorNode | null = null;
   private muted = false;
   private initialized = false;
   private lastBumpTime = 0;
@@ -98,6 +100,20 @@ export class ProceduralAudio {
       this.skidGain.connect(this.masterGain);
       skidSource.start();
 
+      // صوت مضخة تعبئة الوقود (نغمة خفيفة مستمرة عند التعبئة)
+      this.fuelOsc = this.ctx.createOscillator();
+      this.fuelOsc.type = 'sine';
+      this.fuelOsc.frequency.value = 185;
+      const fuelFilter = this.ctx.createBiquadFilter();
+      fuelFilter.type = 'lowpass';
+      fuelFilter.frequency.value = 420;
+      this.fuelGain = this.ctx.createGain();
+      this.fuelGain.gain.value = 0;
+      this.fuelOsc.connect(fuelFilter);
+      fuelFilter.connect(this.fuelGain);
+      this.fuelGain.connect(this.masterGain);
+      this.fuelOsc.start();
+
       this.initialized = true;
     } catch {
       // المتصفح منع الصوت
@@ -139,6 +155,41 @@ export class ProceduralAudio {
     this.skidFilter.frequency.setTargetAtTime(isDirt ? 520 : 1480, now, 0.05);
     this.skidFilter.Q.setTargetAtTime(isDirt ? 1.0 : 4.2, now, 0.05);
     this.skidGain.gain.setTargetAtTime(Math.min(0.22, intensity * 0.22), now, 0.04);
+  }
+
+  /** صوت مضخة تعبئة الوقود — يرتفع التردد تدريجياً كلما امتلأ الخزان */
+  public updateRefuel(active: boolean, fuelRatio: number): void {
+    if (!this.initialized || !this.ctx || !this.fuelGain || !this.fuelOsc) return;
+    const now = this.ctx.currentTime;
+    if (!active || this.muted) {
+      this.fuelGain.gain.setTargetAtTime(0, now, 0.06);
+      return;
+    }
+    const pitch = 180 + fuelRatio * 290;
+    this.fuelOsc.frequency.setTargetAtTime(pitch, now, 0.06);
+    this.fuelGain.gain.setTargetAtTime(0.14, now, 0.05);
+  }
+
+  /** صوت إصلاح سريع (أداة ربط + رنة خفيفة) */
+  public playRepair(): void {
+    if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const notes = [330, 440, 660];
+    notes.forEach((f, idx) => {
+      if (!this.ctx || !this.masterGain) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      const t0 = now + idx * 0.075;
+      osc.frequency.setValueAtTime(f, t0);
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.linearRampToValueAtTime(0.2, t0 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.2);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.22);
+    });
   }
 
   /** صوت تعشيق القير العادي */
@@ -260,6 +311,7 @@ export class ProceduralAudio {
       this.engineOsc2?.stop();
       this.hornOsc1?.stop();
       this.hornOsc2?.stop();
+      this.fuelOsc?.stop();
       this.ctx?.close();
     } catch {
       // تجاهل أخطاء الإغلاق المكرر

@@ -141,10 +141,47 @@ export interface MinimapHazardDot {
   t: number;
 }
 
+export interface MinimapFuelStation {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  t: number;
+}
+
 export interface MinimapData {
   points: MinimapPoint[];
   checkpoints: Array<{name: string; x: number; y: number; t: number; hasFuel?: boolean}>;
+  fuelStations: MinimapFuelStation[];
   hazards: MinimapHazardDot[];
+}
+
+export interface FuelStationDef {
+  id: string;
+  name: string;
+  t: number;
+  side: -1 | 1;
+}
+
+export interface MirrorViewportRect {
+  /** الإحداثيات النسبية داخل الشاشة (0..1) من اليسار والأسفل في WebGL */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface MirrorRects {
+  left: MirrorViewportRect | null;
+  right: MirrorViewportRect | null;
+  center: MirrorViewportRect | null;
+}
+
+export interface CockpitMotion {
+  bobX: number;
+  bobY: number;
+  rollDeg: number;
+  steerVisual: number;
 }
 
 export interface HudSnapshot {
@@ -199,4 +236,11 @@ export interface HudSnapshot {
   vehicleId: VehicleId;
   fuelLabel: 'بنزين' | 'ديزل';
   breakdownReason: string;
+  isNearFuelStation: boolean;
+  nearbyStationName: string;
+  isRefueling: boolean;
+  canQuickRepair: boolean;
+  mirrorsEnabled: boolean;
+  cockpitBobX: number;
+  cockpitBobY: number;
 }

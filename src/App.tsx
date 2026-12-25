@@ -11,16 +11,19 @@
 
 import {RotateCw} from 'lucide-react';
 import {useCallback, useEffect, useRef, useState} from 'react';
+import {CockpitOverlay} from './components/CockpitOverlay';
 import {DrivingHud} from './components/DrivingHud';
 import {TitleOverlay} from './components/TitleOverlay';
 import {YemenDriveEngine} from './game/GameEngine';
 import {ROUTE_SPECS} from './game/routes';
 import type {
+  CockpitMotion,
   ControlMode,
   ControlState,
   GearValue,
   HudSnapshot,
   MinimapData,
+  MirrorRects,
   QualityLevel,
   RouteId,
   TransmissionMode,
@@ -80,6 +83,13 @@ const INITIAL_HUD: HudSnapshot = {
   vehicleId: 'shas',
   fuelLabel: 'بنزين',
   breakdownReason: '',
+  isNearFuelStation: false,
+  nearbyStationName: '',
+  isRefueling: false,
+  canQuickRepair: false,
+  mirrorsEnabled: true,
+  cockpitBobX: 0,
+  cockpitBobY: 0,
 };
 
 function formatTime(sec: number): string {
@@ -133,11 +143,27 @@ export default function App() {
   const handleTogglePause = useCallback(() => engineRef.current?.togglePause(), []);
   const handleRecenter = useCallback(() => engineRef.current?.recenterVehicle(), []);
   const handleReturnToGarage = useCallback(() => engineRef.current?.returnToGarage(), []);
+  const handleSetRefueling = useCallback((active: boolean) => engineRef.current?.setRefueling(active), []);
+  const handleQuickRepair = useCallback(() => engineRef.current?.quickRepair(), []);
+  const handleMirrorRects = useCallback((rects: MirrorRects) => engineRef.current?.setMirrorRects(rects), []);
+  const handleRegisterMotion = useCallback(
+    (fn: ((m: CockpitMotion) => void) | null) => engineRef.current?.setCockpitMotionHandler(fn),
+    [],
+  );
 
   return (
     <main className="relative w-full h-full overflow-hidden bg-[#1b1510]">
       {/* حاوية WebGL معزولة */}
       <div ref={mountRef} className="absolute inset-0 w-full h-full" />
+
+      {/* طبقة المقصورة الداخلية الاحترافية (PNG شفاف إن وُجد أو SVG شاص) + المرايا الحية */}
+      <CockpitOverlay
+        visible={hud.phase === 'playing' && hud.cameraMode === 'interior'}
+        mirrorsEnabled={hud.mirrorsEnabled}
+        steerVisual={hud.steerVisual}
+        registerMotionListener={handleRegisterMotion}
+        onMirrorRects={handleMirrorRects}
+      />
 
       {/* شاشة البداية واختيار السيارة */}
       {hud.phase === 'title' && (
@@ -174,6 +200,8 @@ export default function App() {
           onTogglePause={handleTogglePause}
           onToggleMute={handleToggleMute}
           onRecenter={handleRecenter}
+          onSetRefueling={handleSetRefueling}
+          onQuickRepair={handleQuickRepair}
         />
       )}
 

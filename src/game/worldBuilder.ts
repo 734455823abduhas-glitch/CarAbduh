@@ -278,53 +278,103 @@ function buildWarningSign(tex: THREE.Texture): THREE.Group {
   return g;
 }
 
-/** بناء محطة تزويد وقود وتبريد صغيرة على جانب الطريق */
-function buildFuelStation(signTex: THREE.Texture): THREE.Group {
+/** بناء محطة وقود يمنية واقعية (مظلة، مضخات، لوحة مضيئة، منطقة توقف واضحة) */
+function buildFuelStation(signTex: THREE.Texture, bannerTex: THREE.Texture): THREE.Group {
   const g = new THREE.Group();
-  const metalMat = new THREE.MeshStandardMaterial({color: 0x1e4a32, roughness: 0.45, metalness: 0.4});
-  const whiteMat = new THREE.MeshStandardMaterial({color: 0xf2ebdc, roughness: 0.6});
-  const goldMat = new THREE.MeshStandardMaterial({color: 0xe6a834, roughness: 0.4, metalness: 0.3});
-  const pumpMat = new THREE.MeshStandardMaterial({color: 0xc23828, roughness: 0.38, metalness: 0.35});
+  const metalMat = new THREE.MeshStandardMaterial({color: 0x18472e, roughness: 0.42, metalness: 0.35});
+  const whiteMat = new THREE.MeshStandardMaterial({color: 0xf2ebdc, roughness: 0.58});
+  const goldMat = new THREE.MeshStandardMaterial({color: 0xe8ab34, roughness: 0.38, metalness: 0.32});
+  const pumpMat = new THREE.MeshStandardMaterial({color: 0xc93526, roughness: 0.36, metalness: 0.35});
+  const glowMat = new THREE.MeshBasicMaterial({color: 0xfff0c4});
 
-  // منصة إسمنتية
-  const pad = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.35, 9.5), new THREE.MeshStandardMaterial({color: 0x6e6a64, roughness: 0.92}));
-  pad.position.y = 0.15;
+  // منصة إسمنتية واسعة + شريط منطقة التوقف باللون الأصفر
+  const pad = new THREE.Mesh(
+    new THREE.BoxGeometry(7.2, 0.42, 12.2),
+    new THREE.MeshStandardMaterial({color: 0x625e58, roughness: 0.92}),
+  );
+  pad.position.set(0, 0.08, 0);
   pad.receiveShadow = true;
   g.add(pad);
 
+  const bayOutline = new THREE.Mesh(
+    new THREE.BoxGeometry(0.18, 0.05, 11.4),
+    new THREE.MeshBasicMaterial({color: 0xf0be46}),
+  );
+  bayOutline.position.set(-3.1, 0.31, 0);
+  g.add(bayOutline);
+
   // أعمدة المظلة
-  for (const [px, pz] of [[-2.2, -3.5], [2.2, -3.5], [-2.2, 3.5], [2.2, 3.5]] as Array<[number, number]>) {
-    const col = new THREE.Mesh(new THREE.BoxGeometry(0.28, 4.2, 0.28), whiteMat);
-    col.position.set(px, 2.25, pz);
+  for (const [px, pz] of [[-2.6, -4.4], [2.6, -4.4], [-2.6, 4.4], [2.6, 4.4]] as Array<[number, number]>) {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.32, 4.6, 0.32), whiteMat);
+    col.position.set(px, 2.4, pz);
     col.castShadow = true;
     g.add(col);
   }
 
-  // سقف المظلة
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.65, 10.2), metalMat);
-  roof.position.y = 4.45;
+  // سقف المظلة وإضاءتها
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.72, 12.6), metalMat);
+  roof.position.y = 4.78;
   roof.castShadow = true;
   g.add(roof);
-  const trim = new THREE.Mesh(new THREE.BoxGeometry(6.35, 0.18, 10.35), goldMat);
-  trim.position.y = 4.2;
+  const trim = new THREE.Mesh(new THREE.BoxGeometry(7.55, 0.2, 12.75), goldMat);
+  trim.position.y = 4.48;
   g.add(trim);
 
-  // مضختا وقود
-  for (const pz of [-1.5, 1.5]) {
-    const pump = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.55, 0.62), pumpMat);
-    pump.position.set(0, 1.05, pz);
-    pump.castShadow = true;
-    const screen = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.38, 0.66), new THREE.MeshBasicMaterial({color: 0xf7e7be}));
-    screen.position.set(0, 1.35, pz);
-    g.add(pump, screen);
+  // شريطا إضاءة أسفل المظلة
+  for (const lx of [-1.4, 1.4]) {
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 8.6), glowMat);
+    strip.position.set(lx, 4.38, 0);
+    g.add(strip);
   }
 
-  // لوحة محطة وقود
+  // لوحات "محطة وقود / بترول" مضيئة على الواجهة والجانب
+  const bannerMat = new THREE.MeshBasicMaterial({map: bannerTex});
+  const frontBanner = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.45, 0.16), bannerMat);
+  frontBanner.position.set(0, 5.75, 6.2);
+  const backBanner = frontBanner.clone();
+  backBanner.position.z = -6.2;
+  backBanner.rotation.y = Math.PI;
+  const roadBanner = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.45, 8.2), bannerMat);
+  roadBanner.position.set(-3.7, 5.05, 0);
+  g.add(frontBanner, backBanner, roadBanner);
+
+  // مضختا وقود بخرطوم وشاشة مضيئة
+  for (const pz of [-2.0, 2.0]) {
+    const pump = new THREE.Mesh(new THREE.BoxGeometry(0.82, 1.65, 0.66), pumpMat);
+    pump.position.set(0.4, 1.1, pz);
+    pump.castShadow = true;
+    const screen = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.42, 0.7), glowMat);
+    screen.position.set(0.4, 1.42, pz);
+    const hose = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.05, 0.05, 1.1, 6),
+      new THREE.MeshStandardMaterial({color: 0x1c1c1c, roughness: 0.8}),
+    );
+    hose.position.set(-0.08, 1.0, pz);
+    g.add(pump, screen, hose);
+  }
+
+  // براميل زيت وإطارات احتياطية كديكور إصلاح سريع
+  const barrelMat = new THREE.MeshStandardMaterial({color: 0x26548a, roughness: 0.5, metalness: 0.4});
+  for (const bz of [-4.6, -3.95]) {
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.96, 10), barrelMat);
+    barrel.position.set(2.4, 0.75, bz);
+    barrel.castShadow = true;
+    g.add(barrel);
+  }
+  const tireMat = new THREE.MeshStandardMaterial({color: 0x242424, roughness: 0.92});
+  for (let i = 0; i < 3; i++) {
+    const tire = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.14, 8, 14), tireMat);
+    tire.rotation.x = Math.PI / 2;
+    tire.position.set(2.4, 0.42 + i * 0.25, 4.1);
+    g.add(tire);
+  }
+
+  // لوحة علوية إرشادية (رمز مضخة)
   const sign = new THREE.Mesh(
-    new THREE.BoxGeometry(1.6, 1.6, 0.14),
+    new THREE.BoxGeometry(1.75, 1.75, 0.14),
     new THREE.MeshBasicMaterial({map: signTex}),
   );
-  sign.position.set(0, 5.4, 0);
+  sign.position.set(-3.2, 6.25, 5.2);
   g.add(sign);
 
   return g;
@@ -615,7 +665,7 @@ export function buildMountainWorld(
     group.add(house);
   });
 
-  // 9) بوابات نقاط التفتيش + محطات تزويد الوقود والتبريد
+  // 9) بوابات نقاط التفتيش ومحطات الوقود الواقعية اليمنية
   route.spec.checkpoints.forEach((cp, idx) => {
     const isLast = idx === route.spec.checkpoints.length - 1;
     route.sampleAt(cp.t, pos, tan, right);
@@ -625,14 +675,45 @@ export function buildMountainWorld(
     gate.position.copy(pos);
     gate.rotation.y = yaw;
     group.add(gate);
-
-    if (cp.hasFuel) {
-      const station = buildFuelStation(textures.signFuel);
-      station.position.copy(pos).addScaledVector(right, route.spec.roadWidth / 2 + 3.4);
-      station.rotation.y = yaw;
-      group.add(station);
-    }
   });
+
+  for (const fs of route.fuelStationsWorld) {
+    const station = buildFuelStation(textures.signFuel, textures.fuelBanner);
+    station.position.copy(fs.position);
+    station.rotation.y = fs.yaw;
+    group.add(station);
+  }
+
+  // 10) حواجز/أحجار إرشادية متباعدة على حواف المنعطفات الشعرية (مرئية فقط دون حجز الطريق)
+  const cairnGeo = new THREE.DodecahedronGeometry(0.52, 0);
+  const cairnMat = new THREE.MeshStandardMaterial({color: 0xa68e70, roughness: 0.94, flatShading: true});
+  const cairnPositions: Array<[number, number, number]> = [];
+  for (const h of route.spec.hazards) {
+    if (h.type !== 'hairpin') continue;
+    for (let k = -3; k <= 3; k++) {
+      const ct = THREE.MathUtils.clamp(h.t + k * 0.008, 0.01, 0.99);
+      route.sampleAt(ct, pos, tan, right);
+      const side: -1 | 1 = Math.sin(ct * Math.PI * 5.2 + 0.6) > 0 ? 1 : -1;
+      const distOut = 0.85;
+      const cx = pos.x + right.x * side * (route.spec.roadWidth / 2 + distOut);
+      const cz = pos.z + right.z * side * (route.spec.roadWidth / 2 + distOut);
+      const cy = pos.y + computeMountainTerrainDy(ct, side, distOut, cx, cz);
+      cairnPositions.push([cx, cy + 0.25, cz]);
+    }
+  }
+  if (cairnPositions.length > 0) {
+    const cairns = new THREE.InstancedMesh(cairnGeo, cairnMat, cairnPositions.length);
+    cairnPositions.forEach(([cx, cy, cz], idx) => {
+      dummy.position.set(cx, cy, cz);
+      dummy.rotation.set(0, idx * 0.8, 0);
+      dummy.scale.set(1.15, 0.82, 0.95);
+      dummy.updateMatrix();
+      cairns.setMatrixAt(idx, dummy.matrix);
+    });
+    cairns.instanceMatrix.needsUpdate = true;
+    cairns.computeBoundingSphere();
+    group.add(cairns);
+  }
 
   const dispose = () => {
     group.traverse((obj) => {

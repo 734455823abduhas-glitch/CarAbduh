@@ -16,6 +16,7 @@ import {RoutePath, ROUTE_SPECS, type TerrainHit} from './routes';
 import {createProceduralTextures, type ProceduralTextureSet} from './textures';
 import type {
   CameraMode,
+  CockpitMotion,
   ControlMode,
   ControlState,
   DriveMode,
@@ -24,6 +25,8 @@ import type {
   HudSnapshot,
   MinimapData,
   MinimapTrafficDot,
+  MirrorRects,
+  MirrorViewportRect,
   QualityLevel,
   RouteId,
   TransmissionMode,
@@ -202,6 +205,29 @@ export class YemenDriveEngine {
   private overheatWarned = false;
   private breakdownReason = '';
 
+  // محطات الوقود والتعبئة التفاعلية
+  private isNearFuelStation = false;
+  private nearbyStationName = '';
+  private isRefueling = false;
+  private stationWarned = new Set<string>();
+
+  // المرايا الحية (خلفية + جانبية يمين ويسار) واهتزاز المقصورة
+  private rearMirrorTarget!: THREE.WebGLRenderTarget;
+  private leftMirrorTarget!: THREE.WebGLRenderTarget;
+  private rightMirrorTarget!: THREE.WebGLRenderTarget;
+  private rearMirrorCam!: THREE.PerspectiveCamera;
+  private leftMirrorCam!: THREE.PerspectiveCamera;
+  private rightMirrorCam!: THREE.PerspectiveCamera;
+  private mirrorOverlayScene!: THREE.Scene;
+  private mirrorOverlayCam!: THREE.OrthographicCamera;
+  private rearMirrorQuad!: THREE.Mesh;
+  private leftMirrorQuad!: THREE.Mesh;
+  private rightMirrorQuad!: THREE.Mesh;
+  private mirrorRects: MirrorRects = {left: null, right: null, center: null};
+  private cockpitMotionCb: ((motion: CockpitMotion) => void) | null = null;
+  private cockpitBobX = 0;
+  private cockpitBobY = 0;
+
   private elapsedSec = 0;
   private collisionsCount = 0;
   private nextCpIndex = 0;
@@ -317,6 +343,7 @@ export class YemenDriveEngine {
 
     this.scene.add(this.dustGroup, this.trafficGroup);
     this.initDustPool();
+    this.initMirrors();
 
     this.route = new RoutePath(ROUTE_SPECS[this.routeId]);
     this.rebuildWorld();
@@ -346,6 +373,71 @@ export class YemenDriveEngine {
     this.pushHudSnapshot(true);
     this.lastTime = performance.now();
     this.scheduleNextFrame();
+  }
+
+  private createFlippedQuad(tex: THREE.Texture): THREE.Mesh {
+    const geo = new THREE.PlaneGeometry(1, 1);
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setX(i, 1 - uv.getX(i));
+    }
+    uv.needsUpdate = true;
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.visible = false;
+    return mesh;
+  }
+
+  private initMirrors(): void {
+    const makeRt = (w: number, h: number) =>
+      new THREE.WebGLRenderTarget(w, h, {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        depthBuffer: true,
+        stencilBuffer: false,
+      });
+
+    this.rearMirrorTarget = makeRt(256, 112);
+    this.leftMirrorTarget = makeRt(160, 120);
+    this.rightMirrorTarget = makeRt(160, 120);
+
+    this.rearMirrorCam = new THREE.PerspectiveCamera(50, 256 / 112, 0.2, 620);
+    this.leftMirrorCam = new THREE.PerspectiveCamera(48, 160 / 120, 0.2, 520);
+    this.rightMirrorCam = new THREE.PerspectiveCamera(48, 160 / 120, 0.2, 520);
+
+    this.mirrorOverlayScene = new THREE.Scene();
+    this.mirrorOverlayCam = new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1);
+
+    this.rearMirrorQuad = this.createFlippedQuad(this.rearMirrorTarget.texture);
+    this.leftMirrorQuad = this.createFlippedQuad(this.leftMirrorTarget.texture);
+    this.rightMirrorQuad = this.createFlippedQuad(this.rightMirrorTarget.texture);
+    this.mirrorOverlayScene.add(this.rearMirrorQuad, this.leftMirrorQuad, this.rightMirrorQuad);
+  }
+
+  private applyQuadRect(quad: THREE.Mesh, rect: MirrorViewportRect | null): void {
+    if (!rect || rect.w <= 0.005 || rect.h <= 0.005) {
+      quad.visible = false;
+      return;
+    }
+    quad.visible = true;
+    quad.position.set(rect.x + rect.w * 0.5, rect.y + rect.h * 0.5, 0);
+    quad.scale.set(rect.w, rect.h, 1);
+  }
+
+  public setMirrorRects(rects: MirrorRects): void {
+    this.mirrorRects = rects;
+    this.applyQuadRect(this.leftMirrorQuad, rects.left);
+    this.applyQuadRect(this.rightMirrorQuad, rects.right);
+    this.applyQuadRect(this.rearMirrorQuad, rects.center);
+  }
+
+  public setCockpitMotionHandler(cb: ((motion: CockpitMotion) => void) | null): void {
+    this.cockpitMotionCb = cb;
   }
 
   private initDustPool(): void {
@@ -665,6 +757,31 @@ export class YemenDriveEngine {
     this.pushHudSnapshot(true);
   }
 
+  public setRefueling(active: boolean): void {
+    if (active && this.phase === 'playing' && this.isNearFuelStation && this.fuel < 99.5) {
+      this.audio.unlock();
+      this.isRefueling = true;
+    } else {
+      this.isRefueling = false;
+      this.audio.updateRefuel(false, this.fuel / 100);
+    }
+    this.pushHudSnapshot(true);
+  }
+
+  public quickRepair(): void {
+    if (this.phase !== 'playing' || !this.isNearFuelStation) return;
+    if (this.bodyHealth >= 99.5 && this.tireHealth >= 99.5 && this.engineTemp <= 88) return;
+    this.audio.unlock();
+    this.bodyHealth = 100;
+    this.tireHealth = 100;
+    this.engineTemp = Math.min(this.engineTemp, 82);
+    this.overheating = false;
+    this.overheatWarned = false;
+    this.audio.playRepair();
+    this.showAlert('تم إصلاح الهيكل والإطارات وتبريد المحرك!', 'checkpoint', 2.4);
+    this.pushHudSnapshot(true);
+  }
+
   private placeVehicleOnRoadT(t: number, lateralOffset = 1.5): void {
     const clampedT = THREE.MathUtils.clamp(t, 0.005, 0.99);
     this.route.sampleAt(clampedT, _pos, _tan, _right);
@@ -730,6 +847,11 @@ export class YemenDriveEngine {
     this.lowFuelWarned = false;
     this.overheatWarned = false;
     this.breakdownReason = '';
+    this.isNearFuelStation = false;
+    this.nearbyStationName = '';
+    this.isRefueling = false;
+    this.stationWarned.clear();
+    this.audio.updateRefuel(false, 1);
     this.elapsedSec = 0;
     this.collisionsCount = 0;
     this.nextCpIndex = 0;
@@ -883,15 +1005,111 @@ export class YemenDriveEngine {
     } else {
       this.updateDust(dt * 0.35);
       this.audio.updateEngine(0, 0, 1, false);
+      this.audio.updateRefuel(false, this.fuel / 100);
     }
 
+    const useInterior = this.phase === 'playing' && this.cameraMode === 'interior';
+    if (useInterior) {
+      this.renderMirrors();
+    }
+
+    if (this.vehicleRig) {
+      // إخفاء مجسم السيارة الداخلية عند استخدام طبقة المقصورة الاحترافية لمنع التداخل
+      this.vehicleRig.root.visible = !useInterior;
+    }
+
+    this.renderer.setRenderTarget(null);
+    this.renderer.autoClear = true;
     this.renderer.render(this.scene, this.camera);
+
+    if (useInterior) {
+      this.renderer.autoClear = false;
+      this.renderer.clearDepth();
+      this.renderer.render(this.mirrorOverlayScene, this.mirrorOverlayCam);
+      this.renderer.autoClear = true;
+
+      if (this.cockpitMotionCb) {
+        this.cockpitMotionCb({
+          bobX: this.cockpitBobX,
+          bobY: this.cockpitBobY,
+          rollDeg: THREE.MathUtils.radToDeg(this.bodyRoll) * 0.45,
+          steerVisual: this.steerVisual,
+        });
+      }
+    }
 
     if (now - this.lastHudPush >= 65) {
       this.pushHudSnapshot(false);
       this.lastHudPush = now;
     }
     this.scheduleNextFrame();
+  }
+
+  private renderMirrors(): void {
+    const fwdX = -Math.sin(this.worldYaw);
+    const fwdZ = -Math.cos(this.worldYaw);
+    const rgtX = Math.cos(this.worldYaw);
+    const rgtZ = -Math.sin(this.worldYaw);
+    const prevVis = this.vehicleRig ? this.vehicleRig.root.visible : true;
+    if (this.vehicleRig) this.vehicleRig.root.visible = false;
+
+    const showSide = this.quality !== 'low';
+
+    // المرآة الوسطية (خلفية)
+    if (this.mirrorRects.center) {
+      this.rearMirrorCam.position.set(this.worldX, this.worldY + 2.08, this.worldZ);
+      this.rearMirrorCam.lookAt(
+        this.worldX - fwdX * 38,
+        this.worldY + 1.55 - this.terrainPitch * 8,
+        this.worldZ - fwdZ * 38,
+      );
+      this.rearMirrorQuad.visible = true;
+      this.renderer.setRenderTarget(this.rearMirrorTarget);
+      this.renderer.render(this.scene, this.rearMirrorCam);
+    } else {
+      this.rearMirrorQuad.visible = false;
+    }
+
+    // المرآة الجانبية اليسرى
+    if (showSide && this.mirrorRects.left) {
+      this.leftMirrorCam.position.set(
+        this.worldX - rgtX * 1.18,
+        this.worldY + 1.5,
+        this.worldZ - rgtZ * 1.18,
+      );
+      this.leftMirrorCam.lookAt(
+        this.worldX - fwdX * 32 - rgtX * 6.2,
+        this.worldY + 1.1 - this.terrainPitch * 6,
+        this.worldZ - fwdZ * 32 - rgtZ * 6.2,
+      );
+      this.leftMirrorQuad.visible = true;
+      this.renderer.setRenderTarget(this.leftMirrorTarget);
+      this.renderer.render(this.scene, this.leftMirrorCam);
+    } else {
+      this.leftMirrorQuad.visible = false;
+    }
+
+    // المرآة الجانبية اليمنى
+    if (showSide && this.mirrorRects.right) {
+      this.rightMirrorCam.position.set(
+        this.worldX + rgtX * 1.18,
+        this.worldY + 1.5,
+        this.worldZ + rgtZ * 1.18,
+      );
+      this.rightMirrorCam.lookAt(
+        this.worldX - fwdX * 32 + rgtX * 6.2,
+        this.worldY + 1.1 - this.terrainPitch * 6,
+        this.worldZ - fwdZ * 32 + rgtZ * 6.2,
+      );
+      this.rightMirrorQuad.visible = true;
+      this.renderer.setRenderTarget(this.rightMirrorTarget);
+      this.renderer.render(this.scene, this.rightMirrorCam);
+    } else {
+      this.rightMirrorQuad.visible = false;
+    }
+
+    this.renderer.setRenderTarget(null);
+    if (this.vehicleRig) this.vehicleRig.root.visible = prevVis;
   }
 
   private stepSimulation(dt: number): void {
@@ -1116,14 +1334,54 @@ export class YemenDriveEngine {
     this.currentSurface = postHit.surface;
     _nearestRoadPos.copy(postHit.closestPos);
 
-    // 7) الوقود وحرارة المحرك
+    // 7) الوقود وحرارة المحرك (مرتبط بالسرعة، الطلعات الجبلية، سطح التراب، والدبل 4H/4L)
+    const speedFactor = Math.min(1.6, speedKmh / 65);
     const loadFactor =
       throttle *
-      (1 + Math.max(0, this.slopeSin) * 4.5) *
-      (this.isOffRoad ? 1.18 : 1.0) *
-      (this.driveMode === '4L' ? 1.45 : this.driveMode === '4H' ? 1.18 : 1.0);
-    const fuelDrain = (0.045 + loadFactor * 0.28 + (this.rpmRatio > 0.88 ? 0.15 : 0)) / spec.fuelEfficiency;
-    this.fuel = Math.max(0, this.fuel - fuelDrain * dt);
+      (0.75 + speedFactor * 0.55) *
+      (1 + Math.max(0, this.slopeSin) * 4.8) *
+      (this.isOffRoad ? 1.22 : 1.0) *
+      (this.driveMode === '4L' ? 1.52 : this.driveMode === '4H' ? 1.22 : 1.0);
+    const fuelDrain = (0.04 + loadFactor * 0.29 + (this.rpmRatio > 0.88 ? 0.16 : 0)) / spec.fuelEfficiency;
+
+    // التحقق من القرب من محطة وقود (Trigger Zone)
+    let foundStation: (typeof this.route.fuelStationsWorld)[number] | null = null;
+    for (const fs of this.route.fuelStationsWorld) {
+      const dx = this.worldX - fs.position.x;
+      const dz = this.worldZ - fs.position.z;
+      if (dx * dx + dz * dz < 16 * 16) {
+        foundStation = fs;
+        break;
+      }
+    }
+    this.isNearFuelStation = Boolean(foundStation);
+    this.nearbyStationName = foundStation ? foundStation.name : '';
+    if (foundStation && !this.stationWarned.has(foundStation.id)) {
+      this.stationWarned.add(foundStation.id);
+      this.showAlert(`${foundStation.name} — توقف لتعبئة الوقود أو الإصلاح`, 'info', 2.8);
+    }
+
+    // التعبئة التفاعلية التدريجية عند التوقف داخل المحطة
+    if (this.isRefueling && this.isNearFuelStation && speedKmh < 14 && this.fuel < 100) {
+      this.fuel = Math.min(100, this.fuel + 24 * dt);
+      this.engineTemp = THREE.MathUtils.damp(this.engineTemp, 80, 1.4, dt);
+      this.outOfFuel = false;
+      this.lowFuelWarned = false;
+      this.audio.updateRefuel(true, this.fuel / 100);
+      if (this.fuel >= 99.9) {
+        this.fuel = 100;
+        this.isRefueling = false;
+        this.audio.updateRefuel(false, 1);
+        this.audio.playCheckpoint(false);
+        this.showAlert('تم ملء خزان الوقود بالكامل!', 'checkpoint', 2.4);
+      }
+    } else {
+      if (this.isRefueling && (!this.isNearFuelStation || speedKmh >= 14)) {
+        this.isRefueling = false;
+      }
+      this.audio.updateRefuel(false, this.fuel / 100);
+      this.fuel = Math.max(0, this.fuel - fuelDrain * dt);
+    }
 
     if (this.fuel <= 18 && !this.lowFuelWarned && this.fuel > 0) {
       this.lowFuelWarned = true;
@@ -1148,6 +1406,13 @@ export class YemenDriveEngine {
       this.showAlert('ارتفاع حرارة المحرك! خفف السرعة أو انتقل لترس أعلى', 'danger', 3.0);
     }
     if (this.engineTemp < 98) this.overheatWarned = false;
+
+    // اهتزاز واقعي خفيف جداً للمقصورة عند المطبات أو خارج الأسفلت (Head-bob)
+    const bobAmp = Math.min(1, speedKmh / 55) * (this.isOffRoad ? 1.35 : surface === 'dirt' ? 1.0 : 0.45);
+    const targetBobY = THREE.MathUtils.clamp((this.suspOffset * 28 + Math.sin(this.travelDistAccum * 5.2) * bobAmp * 2.2), -10, 10);
+    const targetBobX = THREE.MathUtils.clamp(Math.cos(this.travelDistAccum * 3.1) * bobAmp * 1.4 - this.bodyRoll * 18, -8, 8);
+    this.cockpitBobX = THREE.MathUtils.damp(this.cockpitBobX, targetBobX, 12, dt);
+    this.cockpitBobY = THREE.MathUtils.damp(this.cockpitBobY, targetBobY, 14, dt);
 
     // 8) نظام التعليق (Spring-Damper + Body Roll + Pitch)
     const bumpTarget = postHit.dyHazard;
@@ -1439,11 +1704,16 @@ export class YemenDriveEngine {
     _worldForward.set(0, 0, -1).applyEuler(this.vehicleRig.root.rotation).normalize();
 
     if (this.cameraMode === 'interior') {
-      // كاميرا داخلية من مقعد السائق مع رؤية الطبلون والدركسون الدوّار
-      _camDesired.copy(this.vehicleRig.interiorCamLocal);
-      this.vehicleRig.bodyGroup.localToWorld(_camDesired);
-      _camLook.copy(_camDesired).addScaledVector(_worldForward, 26);
-      _camLook.y -= 1.25;
+      // كاميرا السائق داخل المقصورة (رؤية صافية للطريق والجبال مع اهتزاز خفيف)
+      const fwdX = -Math.sin(this.worldYaw);
+      const fwdZ = -Math.cos(this.worldYaw);
+      _camDesired.set(
+        this.worldX + fwdX * 0.65,
+        this.worldY + 1.62 + this.suspOffset * 0.35,
+        this.worldZ + fwdZ * 0.65,
+      );
+      _camLook.copy(_camDesired).addScaledVector(_worldForward, 28);
+      _camLook.y -= 1.05;
       this.camera.position.copy(_camDesired);
     } else if (this.cameraMode === 'hood') {
       _camDesired.copy(this.vehicleRig.hoodCamLocal);
@@ -1559,6 +1829,13 @@ export class YemenDriveEngine {
       vehicleId: this.vehicleId,
       fuelLabel: spec.fuelLabel,
       breakdownReason: this.breakdownReason,
+      isNearFuelStation: this.isNearFuelStation,
+      nearbyStationName: this.nearbyStationName,
+      isRefueling: this.isRefueling,
+      canQuickRepair: this.isNearFuelStation && (this.bodyHealth < 99 || this.tireHealth < 99),
+      mirrorsEnabled: this.quality !== 'low',
+      cockpitBobX: this.cockpitBobX,
+      cockpitBobY: this.cockpitBobY,
     });
   }
 
@@ -1572,6 +1849,15 @@ export class YemenDriveEngine {
     window.removeEventListener('keyup', this.boundKeyUp);
     window.removeEventListener('blur', this.boundBlur);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.boundContextLost);
+    this.rearMirrorTarget?.dispose();
+    this.leftMirrorTarget?.dispose();
+    this.rightMirrorTarget?.dispose();
+    this.rearMirrorQuad?.geometry.dispose();
+    (this.rearMirrorQuad?.material as THREE.Material)?.dispose();
+    this.leftMirrorQuad?.geometry.dispose();
+    (this.leftMirrorQuad?.material as THREE.Material)?.dispose();
+    this.rightMirrorQuad?.geometry.dispose();
+    (this.rightMirrorQuad?.material as THREE.Material)?.dispose();
     this.world?.dispose();
     this.textures.dispose();
     this.audio.dispose();
