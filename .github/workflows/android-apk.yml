@@ -1,0 +1,129 @@
+name: CarAbduh - Android APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Java JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Verify Project Files
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -f package.json
+          test -f index.html
+          test -f vite.config.ts
+
+          echo "Project structure verified."
+
+      - name: Install Project Dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Install Capacitor Android
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund \
+            @capacitor/core@7 \
+            @capacitor/cli@7 \
+            @capacitor/android@7
+
+      - name: Build Web Game
+        run: npm run build -- --base=./
+
+      - name: Verify Web Build
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ ! -f dist/index.html ]; then
+            echo "ERROR: dist/index.html is missing."
+            exit 1
+          fi
+
+          if [ -z "$(find dist -type f -print -quit)" ]; then
+            echo "ERROR: Web build is empty."
+            exit 1
+          fi
+
+          echo "Web build verified."
+
+      - name: Initialize Capacitor Configuration
+        run: |
+          npx cap init "CarAbduh" "com.bravo.carabduh" --web-dir=dist
+
+      - name: Generate Android Project
+        run: npx cap add android
+
+      - name: Sync Android Project
+        run: npx cap sync android
+
+      - name: Verify Android Project
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -f android/gradlew
+          test -f android/settings.gradle
+          test -f android/app/build.gradle
+          test -f android/app/src/main/AndroidManifest.xml
+          test -f android/app/src/main/assets/public/index.html
+
+          chmod +x android/gradlew
+
+          echo "Android project verified."
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Verify APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -s "$APK" ]; then
+            echo "ERROR: APK was not generated."
+            exit 1
+          fi
+
+          echo "APK successfully generated."
+          ls -lh "$APK"
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarAbduh-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
