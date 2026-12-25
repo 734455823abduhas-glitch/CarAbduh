@@ -1,0 +1,87 @@
+name: CarAbduh - GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Web Game
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify Project Files
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -f package.json
+          test -f index.html
+          test -f vite.config.ts
+
+          echo "Project files verified."
+
+      - name: Install Dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build Production Website
+        run: npm run build -- --base=/CarAbduh/
+
+      - name: Verify Build Output
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ ! -f dist/index.html ]; then
+            echo "ERROR: dist/index.html was not generated."
+            exit 1
+          fi
+
+          if [ -z "$(find dist -type f -print -quit)" ]; then
+            echo "ERROR: Build output is empty."
+            exit 1
+          fi
+
+          echo "Website build verified."
+          du -sh dist
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages Artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    name: Deploy Website
+    needs: build
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
