@@ -47,6 +47,9 @@ jobs:
       - name: Install Project Dependencies
         run: npm install --legacy-peer-deps --no-audit --no-fund
 
+      - name: TypeScript Type Check
+        run: npm run lint
+
       - name: Install Capacitor Android
         run: |
           npm install --legacy-peer-deps --no-save --no-package-lock --no-audit --no-fund \
