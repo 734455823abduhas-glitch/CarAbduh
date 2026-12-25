@@ -1,8 +1,31 @@
 /**
- * نظام الصوتيات المولّد برمجياً عبر Web Audio API (بدون أي ملفات خارجية)
- * يشمل: صوت المحرك المرتبط بالـ RPM، صوت تعشيق القير، صوت البوري،
- * صوت احتكاك الإطارات والفرامل، تكتكة الإشارة، والارتطام/الاصطدام.
+ * نظام صوت هجين: ملفات اختيارية من public/assets/audio مع أصوات Web Audio API
+ * كبديل تلقائي عند غياب الملفات أو فشل تشغيلها.
  */
+type AudioAssetKey =
+  | 'engine'
+  | 'horn'
+  | 'gearShift'
+  | 'skid'
+  | 'refuel'
+  | 'repair'
+  | 'signal'
+  | 'bump'
+  | 'crash'
+  | 'checkpoint';
+
+const AUDIO_ASSET_FILES: Record<AudioAssetKey, string> = {
+  engine: 'engine.mp3',
+  horn: 'horn.mp3',
+  gearShift: 'gear-shift.mp3',
+  skid: 'skid.mp3',
+  refuel: 'refuel.mp3',
+  repair: 'repair.mp3',
+  signal: 'signal.mp3',
+  bump: 'bump.mp3',
+  crash: 'crash.mp3',
+  checkpoint: 'checkpoint.mp3',
+};
 
 export class ProceduralAudio {
   private ctx: AudioContext | null = null;
@@ -21,6 +44,73 @@ export class ProceduralAudio {
   private muted = false;
   private initialized = false;
   private lastBumpTime = 0;
+  private mediaClips = new Map<AudioAssetKey, HTMLAudioElement>();
+  private requestedClips = new Set<AudioAssetKey>();
+  private failedClips = new Set<AudioAssetKey>();
+
+  constructor() {
+    const base = import.meta.env.BASE_URL.endsWith('/')
+      ? import.meta.env.BASE_URL
+      : `${import.meta.env.BASE_URL}/`;
+    for (const [key, file] of Object.entries(AUDIO_ASSET_FILES) as Array<[AudioAssetKey, string]>) {
+      if (typeof Audio === 'undefined') break;
+      const clip = new Audio(`${base}assets/audio/${file}`);
+      clip.preload = 'none';
+      clip.loop = key === 'engine' || key === 'horn' || key === 'skid' || key === 'refuel';
+      clip.addEventListener('error', () => this.failedClips.add(key), {once: true});
+      this.mediaClips.set(key, clip);
+    }
+  }
+
+  private requestClip(key: AudioAssetKey): void {
+    const clip = this.mediaClips.get(key);
+    if (!clip || this.failedClips.has(key) || this.requestedClips.has(key)) return;
+    this.requestedClips.add(key);
+    clip.preload = 'auto';
+    clip.load();
+  }
+
+  private playClip(key: AudioAssetKey, volume: number, loop = false, playbackRate = 1): boolean {
+    if (this.muted) return false;
+    const clip = this.mediaClips.get(key);
+    if (!clip || this.failedClips.has(key)) return false;
+    if (clip.readyState < 2) {
+      this.requestClip(key);
+      return false;
+    }
+
+    clip.loop = loop;
+    clip.volume = Math.max(0, Math.min(1, volume));
+    clip.playbackRate = Math.max(0.5, Math.min(2, playbackRate));
+    if (loop && !clip.paused) return true;
+    if (!loop) {
+      try {
+        clip.currentTime = 0;
+      } catch {
+        // بعض المتصفحات لا تسمح بإعادة ضبط المقطع قبل جاهزيته الكاملة.
+      }
+    }
+    try {
+      void clip.play().catch(() => this.failedClips.add(key));
+      return true;
+    } catch {
+      this.failedClips.add(key);
+      return false;
+    }
+  }
+
+  private stopClip(key: AudioAssetKey): void {
+    const clip = this.mediaClips.get(key);
+    if (!clip) return;
+    clip.pause();
+    if (!clip.loop) {
+      try {
+        clip.currentTime = 0;
+      } catch {
+        // تجاهل تعذر إعادة موضع المقطع.
+      }
+    }
+  }
 
   public unlock(): void {
     if (this.initialized) {
@@ -125,6 +215,7 @@ export class ProceduralAudio {
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(mute ? 0 : 0.44, this.ctx.currentTime, 0.04);
     }
+    for (const clip of this.mediaClips.values()) clip.muted = mute;
   }
 
   public isMuted(): boolean {
@@ -137,21 +228,30 @@ export class ProceduralAudio {
     }
     const now = this.ctx.currentTime;
     if (!active) {
+      this.stopClip('engine');
       this.engineGain.gain.setTargetAtTime(0, now, 0.08);
       if (this.skidGain) this.skidGain.gain.setTargetAtTime(0, now, 0.06);
       return;
     }
     const freq = (42 + rpmRatio * 138 + throttle * 16) * pitchBase;
+    const engineVolume = 0.085 + throttle * 0.085 + rpmRatio * 0.06;
+    if (this.playClip('engine', engineVolume, true, 0.72 + rpmRatio * 0.72)) {
+      this.engineGain.gain.setTargetAtTime(0, now, 0.06);
+      return;
+    }
     this.engineOsc1.frequency.setTargetAtTime(freq, now, 0.045);
     this.engineOsc2.frequency.setTargetAtTime(freq * 0.5, now, 0.045);
     this.engineFilter.frequency.setTargetAtTime(175 + rpmRatio * 620 + throttle * 220, now, 0.05);
-    const vol = 0.085 + throttle * 0.085 + rpmRatio * 0.06;
-    this.engineGain.gain.setTargetAtTime(vol, now, 0.05);
+    this.engineGain.gain.setTargetAtTime(engineVolume, now, 0.05);
   }
 
   public updateSkid(intensity: number, isDirt: boolean): void {
     if (!this.initialized || !this.ctx || !this.skidGain || !this.skidFilter) return;
     const now = this.ctx.currentTime;
+    if (intensity > 0 && this.playClip('skid', Math.min(0.24, intensity * 0.24), true, isDirt ? 0.86 : 1)) {
+      this.skidGain.gain.setTargetAtTime(0, now, 0.06);
+      return;
+    }
     this.skidFilter.frequency.setTargetAtTime(isDirt ? 520 : 1480, now, 0.05);
     this.skidFilter.Q.setTargetAtTime(isDirt ? 1.0 : 4.2, now, 0.05);
     this.skidGain.gain.setTargetAtTime(Math.min(0.22, intensity * 0.22), now, 0.04);
@@ -162,6 +262,11 @@ export class ProceduralAudio {
     if (!this.initialized || !this.ctx || !this.fuelGain || !this.fuelOsc) return;
     const now = this.ctx.currentTime;
     if (!active || this.muted) {
+      this.stopClip('refuel');
+      this.fuelGain.gain.setTargetAtTime(0, now, 0.06);
+      return;
+    }
+    if (this.playClip('refuel', 0.14, true, 0.9 + fuelRatio * 0.25)) {
       this.fuelGain.gain.setTargetAtTime(0, now, 0.06);
       return;
     }
@@ -173,6 +278,7 @@ export class ProceduralAudio {
   /** صوت إصلاح سريع (أداة ربط + رنة خفيفة) */
   public playRepair(): void {
     if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
+    if (this.playClip('repair', 0.72)) return;
     const now = this.ctx.currentTime;
     const notes = [330, 440, 660];
     notes.forEach((f, idx) => {
@@ -195,6 +301,7 @@ export class ProceduralAudio {
   /** صوت تعشيق القير العادي */
   public playGearShift(): void {
     if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
+    if (this.playClip('gearShift', 0.68)) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -212,6 +319,7 @@ export class ProceduralAudio {
   /** صوت تكتكة الغماز */
   public playSignalTick(on: boolean): void {
     if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
+    if (this.playClip('signal', 0.24)) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -227,11 +335,17 @@ export class ProceduralAudio {
 
   public setHorn(on: boolean): void {
     if (!this.initialized || !this.ctx || !this.hornGain) return;
+    if (on && this.playClip('horn', 0.34, true)) {
+      this.hornGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.02);
+      return;
+    }
+    if (!on) this.stopClip('horn');
     this.hornGain.gain.setTargetAtTime(on ? 0.34 : 0.0, this.ctx.currentTime, 0.02);
   }
 
   public playBump(intensity = 0.5): void {
     if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
+    if (this.playClip('bump', Math.max(0.15, Math.min(1, intensity)) * 0.42)) return;
     const now = this.ctx.currentTime;
     if (now - this.lastBumpTime < 0.14) return;
     this.lastBumpTime = now;
@@ -252,6 +366,7 @@ export class ProceduralAudio {
 
   public playCrash(intensity = 0.8): void {
     if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
+    if (this.playClip('crash', Math.max(0.2, Math.min(1, intensity)) * 0.65)) return;
     const now = this.ctx.currentTime;
     const clamped = Math.max(0.2, Math.min(1, intensity));
     const osc = this.ctx.createOscillator();
@@ -286,6 +401,7 @@ export class ProceduralAudio {
 
   public playCheckpoint(victory = false): void {
     if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
+    if (this.playClip('checkpoint', victory ? 0.78 : 0.56)) return;
     const now = this.ctx.currentTime;
     const notes = victory ? [523.25, 659.25, 783.99, 1046.5] : [523.25, 659.25];
     notes.forEach((freq, idx) => {
@@ -307,6 +423,7 @@ export class ProceduralAudio {
 
   public dispose(): void {
     try {
+      for (const clip of this.mediaClips.values()) clip.pause();
       this.engineOsc1?.stop();
       this.engineOsc2?.stop();
       this.hornOsc1?.stop();
