@@ -41,7 +41,7 @@ jobs:
           echo "Project files verified."
 
       - name: Install Dependencies
-        run: npm install --no-audit --no-fund
+        run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: Build Production Website
         run: npm run build -- --base=/CarAbduh/
