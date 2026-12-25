@@ -1,0 +1,6 @@
+{
+  "name": "محاكاة طرق اليمن — رحلة القبيطة والفرعيات",
+  "description": "لعبة محاكاة قيادة ثلاثية الأبعاد عبر الطرق الجبلية اليمنية في القبيطة والفرعيات مع نظام تعليق واقعي ودفع رباعي وتحكم باللمس للهواتف.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
