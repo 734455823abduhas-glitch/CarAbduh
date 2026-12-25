@@ -18,7 +18,7 @@ export type GearValue = -1 | 0 | 1 | 2 | 3 | 4 | 5; // -1 = R, 0 = N
 
 export type TurnSignal = 'off' | 'left' | 'right' | 'hazard';
 
-export type RoadSurface = 'asphalt' | 'worn_asphalt' | 'gravel' | 'dirt';
+export type RoadSurface = 'asphalt' | 'worn_asphalt' | 'gravel' | 'dirt' | 'offroad';
 
 export type VehicleId =
   | 'shas'
@@ -187,11 +187,16 @@ export interface HudSnapshot {
   alertSeq: number;
   impactSeq: number;
   playerMapPos: MinimapPoint;
+  playerHeadingRad: number;
+  nearestRoadMapPos: MinimapPoint | null;
+  nextCheckpointMapPos: MinimapPoint | null;
+  isOffRoad: boolean;
+  distToRoadMeters: number;
+  compassLabel: string;
   trafficMapDots: MinimapTrafficDot[];
   collisionsCount: number;
   bestTimeSec: number | null;
   vehicleId: VehicleId;
   fuelLabel: 'بنزين' | 'ديزل';
-  /** زاوية الكفرات الأمامية للرسام */
   breakdownReason: string;
 }

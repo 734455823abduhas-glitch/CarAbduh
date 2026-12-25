@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {ProceduralAudio} from './audio';
-import {RoutePath, ROUTE_SPECS} from './routes';
+import {RoutePath, ROUTE_SPECS, type TerrainHit} from './routes';
 import {createProceduralTextures, type ProceduralTextureSet} from './textures';
 import type {
   CameraMode,
@@ -58,13 +58,44 @@ interface DustParticle {
 const _pos = new THREE.Vector3();
 const _tan = new THREE.Vector3();
 const _right = new THREE.Vector3();
-const _nextPos = new THREE.Vector3();
-const _nextTan = new THREE.Vector3();
-const _nextRight = new THREE.Vector3();
 const _camDesired = new THREE.Vector3();
 const _camLook = new THREE.Vector3();
 const _tempVec = new THREE.Vector3();
 const _worldForward = new THREE.Vector3();
+const _nearestRoadPos = new THREE.Vector3();
+const _nextCpPos = new THREE.Vector3();
+
+function createEmptyTerrainHit(): TerrainHit {
+  return {
+    height: 0,
+    surface: 'asphalt',
+    isOffRoad: false,
+    distFromRoad: 0,
+    signedLateral: 0,
+    closestT: 0,
+    closestIdx: 0,
+    closestPos: new THREE.Vector3(),
+    roadTangent: new THREE.Vector3(),
+    roadRight: new THREE.Vector3(),
+    dyHazard: 0,
+    activeHazard: null,
+    roughness: 0.02,
+  };
+}
+
+const _hitCenter = createEmptyTerrainHit();
+const _hitFwd = createEmptyTerrainHit();
+const _hitRgt = createEmptyTerrainHit();
+
+const COMPASS_LABELS = ['شمال', 'شمال شرق', 'شرق', 'جنوب شرق', 'جنوب', 'جنوب غرب', 'غرب', 'شمال غرب'] as const;
+
+function yawToCompassLabel(worldYaw: number): string {
+  const fwdX = -Math.sin(worldYaw);
+  const fwdZ = -Math.cos(worldYaw);
+  const deg = ((Math.atan2(fwdX, -fwdZ) * 180) / Math.PI + 360) % 360;
+  const idx = Math.round(deg / 45) % 8;
+  return COMPASS_LABELS[idx];
+}
 
 function detectSoftwareGl(): boolean {
   try {
@@ -127,10 +158,19 @@ export class YemenDriveEngine {
   private signalBlinkTimer = 0;
   private signalBlinkOn = false;
 
-  // فيزياء الحركة والتروس
-  private s = 12;
-  private lateral = 1.6;
-  private relYaw = 0;
+  // فيزياء الحركة الحرة 360° في إحداثيات العالم (World Space)
+  private worldX = 1.5;
+  private worldY = 0;
+  private worldZ = -12;
+  private worldYaw = 0;
+  private terrainPitch = 0;
+  private terrainRoll = 0;
+  private nearestSampleIdx = 0;
+  private closestT = 0.01;
+  private distToRoadMeters = 0;
+  private isOffRoad = false;
+  private wasOffRoad = false;
+  private currentSurface: HudSnapshot['surface'] = 'worn_asphalt';
   private speedMs = 0;
   private steerAngle = 0;
   private steerVisual = 0;
@@ -140,6 +180,7 @@ export class YemenDriveEngine {
   private rpmRatio = 0.14;
   private rpmValue = 850;
   private driftSlip = 0;
+  private travelDistAccum = 0;
 
   // نظام التعليق
   private suspOffset = 0;
@@ -279,6 +320,7 @@ export class YemenDriveEngine {
 
     this.route = new RoutePath(ROUTE_SPECS[this.routeId]);
     this.rebuildWorld();
+    this.placeVehicleOnRoadT(0.01, 1.5);
     this.rebuildVehicle();
     this.syncVehicleTransform(0, 0);
     this.updateCamera(1, true);
@@ -623,12 +665,38 @@ export class YemenDriveEngine {
     this.pushHudSnapshot(true);
   }
 
+  private placeVehicleOnRoadT(t: number, lateralOffset = 1.5): void {
+    const clampedT = THREE.MathUtils.clamp(t, 0.005, 0.99);
+    this.route.sampleAt(clampedT, _pos, _tan, _right);
+    this.worldX = _pos.x + _right.x * lateralOffset;
+    this.worldZ = _pos.z + _right.z * lateralOffset;
+    this.worldYaw = Math.atan2(-_tan.x, -_tan.z);
+    this.closestT = clampedT;
+    this.nearestSampleIdx = Math.floor(clampedT * this.route.sampleCount);
+    const hit = this.route.sampleWorldTerrainAt(this.worldX, this.worldZ, this.nearestSampleIdx, _hitCenter);
+    this.worldY = hit.height;
+    this.terrainPitch = Math.asin(THREE.MathUtils.clamp(_tan.y, -0.5, 0.5));
+    this.terrainRoll = 0;
+    this.distToRoadMeters = hit.distFromRoad;
+    this.isOffRoad = hit.isOffRoad;
+    this.wasOffRoad = false;
+    this.currentSurface = hit.surface;
+    _nearestRoadPos.copy(hit.closestPos);
+  }
+
   public recenterVehicle(): void {
     if (this.phase !== 'playing') return;
-    this.lateral = 1.4;
-    this.relYaw = 0;
-    this.speedMs *= 0.45;
-    this.showAlert('تمت إعادة السيارة إلى منتصف المسار', 'info', 1.6);
+    // زر يدوي اختياري فقط — يُعيد السيارة إلى أقرب نقطة على الطريق المرصود
+    this.placeVehicleOnRoadT(this.closestT, 1.4);
+    this.speedMs = 0;
+    this.suspVel = 0;
+    this.suspOffset = 0;
+    this.rollVel = 0;
+    this.bodyRoll = 0;
+    this.pitchVel = 0;
+    this.bodyPitch = 0;
+    this.syncVehicleTransform(0, 0);
+    this.showAlert('تمت إعادة السيارة إلى أقرب نقطة على الطريق', 'info', 1.8);
   }
 
   public setTouchControl(partial: Partial<ControlState>): void {
@@ -640,9 +708,7 @@ export class YemenDriveEngine {
   }
 
   private resetRunState(): void {
-    this.s = 12;
-    this.lateral = 1.5;
-    this.relYaw = 0;
+    this.placeVehicleOnRoadT(0.01, 1.5);
     this.speedMs = 0;
     this.steerAngle = 0;
     this.steerVisual = 0;
@@ -653,6 +719,7 @@ export class YemenDriveEngine {
     this.bodyRoll = 0;
     this.rollVel = 0;
     this.pitchVel = 0;
+    this.travelDistAccum = 0;
     this.wheelBounce = [0, 0, 0, 0];
     this.bodyHealth = 100;
     this.tireHealth = 100;
@@ -851,11 +918,47 @@ export class YemenDriveEngine {
     );
     this.steerVisual = THREE.MathUtils.damp(this.steerVisual, steerInput, 11, dt);
 
-    // 2) خصائص الطريق والسطح والمطبات
-    const t = THREE.MathUtils.clamp(this.s / this.route.totalLength, 0, 1);
-    const surface = this.route.getSurfaceAt(t);
-    this.slopeSin = this.route.sampleAt(t, _pos, _tan, _right);
-    const hazardInfo = this.route.getHazardOffsetAt(this.s, this.lateral);
+    // 2) أخذ عينات التضاريس الحرة في العالم عند موقع السيارة + للأمام ولليمين لحساب الميل الحقيقي
+    const fwdX = -Math.sin(this.worldYaw);
+    const fwdZ = -Math.cos(this.worldYaw);
+    const rgtX = Math.cos(this.worldYaw);
+    const rgtZ = -Math.sin(this.worldYaw);
+
+    const hit = this.route.sampleWorldTerrainAt(this.worldX, this.worldZ, this.nearestSampleIdx, _hitCenter);
+    const hitFwd = this.route.sampleWorldTerrainAt(
+      this.worldX + fwdX * 1.9,
+      this.worldZ + fwdZ * 1.9,
+      hit.closestIdx,
+      _hitFwd,
+    );
+    const hitRgt = this.route.sampleWorldTerrainAt(
+      this.worldX + rgtX * 1.35,
+      this.worldZ + rgtZ * 1.35,
+      hit.closestIdx,
+      _hitRgt,
+    );
+
+    this.nearestSampleIdx = hit.closestIdx;
+    this.closestT = hit.closestT;
+    this.distToRoadMeters = hit.distFromRoad;
+    this.isOffRoad = hit.isOffRoad;
+    this.currentSurface = hit.surface;
+    _nearestRoadPos.copy(hit.closestPos);
+
+    // إشعار غير معطّل عند الخروج من الأسفلت إلى التراب والفرعيات
+    if (this.isOffRoad && !this.wasOffRoad) {
+      this.showAlert('خارج الأسفلت — يُنصح بتشغيل الدبل 4H أو 4L', 'warning', 2.4);
+    }
+    this.wasOffRoad = this.isOffRoad;
+
+    const surface = hit.surface;
+    const rawSlopeSin = THREE.MathUtils.clamp((hitFwd.height - hit.height) / 1.9, -0.58, 0.58);
+    this.slopeSin = THREE.MathUtils.damp(this.slopeSin, rawSlopeSin, 10, dt);
+
+    const targetTerrainPitch = Math.atan2(hitFwd.height - hit.height, 1.9);
+    const targetTerrainRoll = Math.atan2(hitRgt.height - hit.height, 1.35);
+    this.terrainPitch = THREE.MathUtils.damp(this.terrainPitch, THREE.MathUtils.clamp(targetTerrainPitch, -0.45, 0.45), 11, dt);
+    this.terrainRoll = THREE.MathUtils.damp(this.terrainRoll, THREE.MathUtils.clamp(targetTerrainRoll, -0.35, 0.35), 11, dt);
 
     // 3) نظام القير العادي / الأوتوماتيك ونسب السرعات والـ RPM
     const speedKmh = Math.abs(this.speedMs) * 3.6;
@@ -872,27 +975,25 @@ export class YemenDriveEngine {
     }
 
     const modeSpeedFactor = this.driveMode === '4L' ? 0.52 : this.driveMode === '4H' ? 0.9 : 1.0;
-    const modeTorqueFactor = this.driveMode === '4L' ? 1.85 : this.driveMode === '4H' ? 1.24 : 0.9;
+    const modeTorqueFactor = this.driveMode === '4L' ? 1.95 : this.driveMode === '4H' ? 1.28 : 0.9;
     const gearNum = this.gearValue > 0 ? (this.gearValue as 1 | 2 | 3 | 4 | 5) : 1;
     const currentGearMaxKmh =
       this.gearValue === -1
-        ? 30
+        ? 34
         : this.gearValue === 0
           ? 0
           : spec.gearMaxKmh[gearNum] * modeSpeedFactor;
 
-    // عزم الترس: التروس المنخفضة أعلى عزماً وأقل سرعة قصوى
     const gearTorqueMult: Record<number, number> = {
-      [-1]: 1.1,
+      [-1]: 1.15,
       0: 0,
-      1: 1.65,
-      2: 1.22,
+      1: 1.72,
+      2: 1.24,
       3: 0.94,
       4: 0.74,
       5: 0.58,
     };
 
-    // حساب الـ RPM الواقعي
     if (this.gearValue === 0 || clutch > 0.5) {
       const freeRev = 0.14 + throttle * 0.82;
       this.rpmRatio = THREE.MathUtils.damp(this.rpmRatio, freeRev, 6.5, dt);
@@ -902,15 +1003,23 @@ export class YemenDriveEngine {
     }
     this.rpmValue = Math.round(800 + Math.min(1.08, this.rpmRatio) * 5200);
 
-    // 4) التماسك والانزلاق
+    // 4) التماسك والانزلاق (أقل خارج الأسفلت ويعوضه الدبل 4H/4L)
     const baseGrip =
-      surface === 'asphalt' ? 1.0 : surface === 'worn_asphalt' ? 0.9 : surface === 'gravel' ? 0.78 : 0.68;
-    const driveGripBonus = this.driveMode === '4L' ? 0.24 : this.driveMode === '4H' ? 0.14 : 0;
+      surface === 'asphalt'
+        ? 1.0
+        : surface === 'worn_asphalt'
+          ? 0.9
+          : surface === 'gravel'
+            ? 0.78
+            : surface === 'dirt'
+              ? 0.68
+              : 0.56;
+    const driveGripBonus = this.driveMode === '4L' ? 0.3 : this.driveMode === '4H' ? 0.18 : 0;
     const tireHealthMult = 0.66 + 0.34 * (this.tireHealth / 100);
     const grip = Math.min(1.08, (baseGrip + driveGripBonus) * tireHealthMult);
 
-    // 5) القوى الطولية (التسارع، الجاذبية على الطلعة، الفرامل، بريك اليد)
-    const slopeGravity = this.slopeSin * 11.4;
+    // 5) القوى الطولية (التسارع، الجاذبية على الطلعة/النزلة، الفرامل، بريك اليد)
+    const slopeGravity = this.slopeSin * 11.2;
     let netAccel = -slopeGravity;
     const clutchEngaged = clutch < 0.5 && this.gearValue !== 0;
 
@@ -918,7 +1027,7 @@ export class YemenDriveEngine {
       const heatPenalty = this.overheating ? 0.58 : 1.0;
       const gTorque = gearTorqueMult[this.gearValue] ?? 1.0;
       if (this.gearValue === -1) {
-        netAccel -= throttle * spec.acceleration * 0.55 * modeTorqueFactor * heatPenalty;
+        netAccel -= throttle * spec.acceleration * 0.58 * modeTorqueFactor * heatPenalty;
       } else {
         const atRedline = speedKmh >= currentGearMaxKmh * 1.02;
         const revCurve = atRedline ? 0.08 : Math.max(0.28, 1 - Math.max(0, this.rpmRatio - 0.55) * 0.8);
@@ -928,12 +1037,12 @@ export class YemenDriveEngine {
 
     if (brake > 0) {
       if (this.gearValue === -1 && this.speedMs <= 0.3) {
-        netAccel += brake * spec.brakeForce * 0.6;
+        netAccel += brake * spec.brakeForce * 0.62;
       } else if (this.speedMs > 0.3) {
         netAccel -= brake * spec.brakeForce * grip;
-      } else if (this.gearValue === 0 || this.transmissionMode === 'auto') {
-        // الرجوع التلقائي عند الاستمرار على الفرامل في الوضع الأوتوماتيك
-        netAccel -= brake * spec.acceleration * 0.42;
+      } else {
+        // الرجوع للخلف بحرية عند الاستمرار على الفرامل
+        netAccel -= brake * spec.acceleration * 0.48 * modeTorqueFactor;
       }
     }
 
@@ -943,68 +1052,75 @@ export class YemenDriveEngine {
     }
 
     // مقاومة التدحرج والهواء
-    const rollingDrag = surface === 'dirt' ? 0.56 : surface === 'gravel' ? 0.42 : 0.25;
+    const rollingDrag =
+      surface === 'offroad' ? 0.72 : surface === 'dirt' ? 0.56 : surface === 'gravel' ? 0.42 : 0.25;
     netAccel -= this.speedMs * rollingDrag + 0.011 * this.speedMs * Math.abs(this.speedMs);
 
     const prevSpeed = this.speedMs;
     const maxForwardMs =
       this.gearValue > 0 ? (currentGearMaxKmh / 3.6) * 1.06 : spec.maxSpeedKmh / 3.6;
-    this.speedMs = THREE.MathUtils.clamp(this.speedMs + netAccel * dt, -9.2, maxForwardMs);
+    this.speedMs = THREE.MathUtils.clamp(this.speedMs + netAccel * dt, -10.5, maxForwardMs);
     if (throttle === 0 && brake === 0 && Math.abs(this.speedMs) < 0.2 && Math.abs(slopeGravity) < 1.2) {
       this.speedMs = 0;
     }
     const longAccel = (this.speedMs - prevSpeed) / dt;
 
-    // 6) التوجيه والانزلاق (بريك اليد يساعد على الانعطاف السريع في المنعطفات الشعرية)
-    this.steerAngle = THREE.MathUtils.damp(this.steerAngle, steerInput * 0.52, 10, dt);
+    // 6) توجيه حر 360° بالكامل (للأمام، للخلف، التفاف كامل في أي مكان)
+    this.steerAngle = THREE.MathUtils.damp(this.steerAngle, steerInput * 0.54, 10, dt);
 
-    const lookT = THREE.MathUtils.clamp((this.s + 14) / this.route.totalLength, 0, 1);
-    this.route.sampleAt(lookT, _nextPos, _nextTan, _nextRight);
-    const curYaw = Math.atan2(_tan.x, _tan.z);
-    const nxtYaw = Math.atan2(_nextTan.x, _nextTan.z);
-    let dYaw = nxtYaw - curYaw;
-    while (dYaw > Math.PI) dYaw -= Math.PI * 2;
-    while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-    const roadCurvature = dYaw / 14;
-
-    const steerAuthority = Math.min(1, Math.abs(this.speedMs) / 3.5);
-    const steerDir = this.speedMs >= -0.2 ? 1 : -1;
-    const driftBonus = handbrake > 0.1 ? 1.55 : 1.0;
+    const steerAuthority = Math.min(1, Math.abs(this.speedMs) / 2.8);
+    const steerDir = this.speedMs >= -0.05 ? 1 : -1;
+    const driftBonus = handbrake > 0.1 ? 1.6 : 1.0;
     const turnRate =
-      steerInput * (1.28 + (1 - spec.stabilityRating) * 0.24) * driftBonus * grip * steerAuthority * steerDir;
+      steerInput * (1.36 + (1 - spec.stabilityRating) * 0.26) * driftBonus * (0.72 + grip * 0.35) * steerAuthority * steerDir;
 
     this.driftSlip =
-      speedKmh > 18
-        ? Math.min(1, Math.abs(steerInput) * (handbrake > 0.1 ? 1.0 : surface === 'dirt' ? 0.52 : 0.22))
+      speedKmh > 14
+        ? Math.min(
+            1,
+            Math.abs(steerInput) *
+              (handbrake > 0.1 ? 1.0 : surface === 'offroad' ? 0.72 : surface === 'dirt' ? 0.52 : 0.22),
+          )
         : 0;
 
-    this.relYaw += (turnRate - roadCurvature * this.speedMs * 0.52) * dt;
-    this.relYaw = THREE.MathUtils.clamp(this.relYaw, -0.82, 0.82);
-    if (Math.abs(steerInput) < 0.05 && Math.abs(this.speedMs) > 0.8) {
-      this.relYaw = THREE.MathUtils.damp(this.relYaw, 0, 1.4, dt);
+    // دوران حر بلا أي قيود زاوية
+    this.worldYaw -= turnRate * dt;
+    while (this.worldYaw > Math.PI) this.worldYaw -= Math.PI * 2;
+    while (this.worldYaw < -Math.PI) this.worldYaw += Math.PI * 2;
+
+    const moveFwdX = -Math.sin(this.worldYaw);
+    const moveFwdZ = -Math.cos(this.worldYaw);
+    const moveDist = this.speedMs * dt;
+    this.worldX += moveFwdX * moveDist;
+    this.worldZ += moveFwdZ * moveDist;
+    this.travelDistAccum += Math.abs(moveDist);
+
+    // وسادة ناعمة جداً عند حافة الخريطة البعيدة (218م) فقط لمنع السقوط خارج الجبال المرسومة
+    if (hit.distFromRoad > 218) {
+      const pullX = hit.closestPos.x - this.worldX;
+      const pullZ = hit.closestPos.z - this.worldZ;
+      const pullLen = Math.hypot(pullX, pullZ) || 1;
+      const overshoot = hit.distFromRoad - 218;
+      this.worldX += (pullX / pullLen) * overshoot;
+      this.worldZ += (pullZ / pullLen) * overshoot;
+      this.speedMs *= 0.85;
     }
 
-    const ds = this.speedMs * Math.cos(this.relYaw) * dt;
-    const dl = this.speedMs * Math.sin(this.relYaw) * dt;
-    this.s = Math.max(0, Math.min(this.route.totalLength, this.s + ds));
-    this.lateral += dl;
-
-    // حدود الحواجز الصخرية والإسمنتية
-    const halfRoad = this.route.spec.roadWidth / 2 - spec.halfWidth * 0.65;
-    if (Math.abs(this.lateral) > halfRoad) {
-      this.lateral = Math.sign(this.lateral) * halfRoad;
-      const impact = Math.abs(this.speedMs * Math.sin(this.relYaw)) + Math.abs(this.speedMs) * 0.12;
-      this.relYaw *= -0.24;
-      this.speedMs *= 0.78;
-      if (impact > 2.2) {
-        this.applyDamage(impact * 2.0, impact * 1.1, 'احتكاك بالحاجز الجانبي!', true);
-      }
-    }
+    // تحديث الارتفاع الفعلي من التضاريس
+    const postHit = this.route.sampleWorldTerrainAt(this.worldX, this.worldZ, this.nearestSampleIdx, _hitCenter);
+    this.worldY = postHit.height;
+    this.nearestSampleIdx = postHit.closestIdx;
+    this.closestT = postHit.closestT;
+    this.distToRoadMeters = postHit.distFromRoad;
+    this.isOffRoad = postHit.isOffRoad;
+    this.currentSurface = postHit.surface;
+    _nearestRoadPos.copy(postHit.closestPos);
 
     // 7) الوقود وحرارة المحرك
     const loadFactor =
       throttle *
       (1 + Math.max(0, this.slopeSin) * 4.5) *
+      (this.isOffRoad ? 1.18 : 1.0) *
       (this.driveMode === '4L' ? 1.45 : this.driveMode === '4H' ? 1.18 : 1.0);
     const fuelDrain = (0.045 + loadFactor * 0.28 + (this.rpmRatio > 0.88 ? 0.15 : 0)) / spec.fuelEfficiency;
     this.fuel = Math.max(0, this.fuel - fuelDrain * dt);
@@ -1034,21 +1150,21 @@ export class YemenDriveEngine {
     if (this.engineTemp < 98) this.overheatWarned = false;
 
     // 8) نظام التعليق (Spring-Damper + Body Roll + Pitch)
-    const bumpTarget = hazardInfo.dy;
+    const bumpTarget = postHit.dyHazard;
     const roughJitter =
-      (Math.sin(this.s * 3.7) * 0.5 + Math.cos(this.s * 6.3) * 0.5) *
-      hazardInfo.roughness *
+      (Math.sin(this.travelDistAccum * 3.7) * 0.5 + Math.cos(this.travelDistAccum * 6.3) * 0.5) *
+      postHit.roughness *
       Math.min(1, speedKmh / 35);
     const targetSusp = bumpTarget + roughJitter;
     this.suspVel += ((targetSusp - this.suspOffset) * spec.suspensionStiffness - this.suspVel * spec.suspensionDamping) * dt;
     this.suspOffset += this.suspVel * dt;
 
-    if (hazardInfo.activeHazard && speedKmh > 38) {
+    if (postHit.activeHazard && speedKmh > 38) {
       const now = performance.now();
       if (now - this.lastBumpSoundAt > 340) {
         this.lastBumpSoundAt = now;
         const severity = THREE.MathUtils.clamp((speedKmh - 34) / 55, 0.2, 1.0);
-        this.suspVel += (hazardInfo.activeHazard.height > 0 ? 1 : -1) * (1.2 + severity * 1.6);
+        this.suspVel += (postHit.activeHazard.height > 0 ? 1 : -1) * (1.2 + severity * 1.6);
         this.camShake = Math.max(this.camShake, severity * 0.4);
         this.audio.playBump(severity);
         this.tireHealth = Math.max(0, this.tireHealth - severity * (3.6 / spec.durability));
@@ -1060,7 +1176,7 @@ export class YemenDriveEngine {
     }
 
     // ميلان جانبي واقعي للخارج أثناء المنعطفات
-    const lateralG = (this.speedMs * (turnRate - roadCurvature * this.speedMs * 0.3)) * 0.08;
+    const lateralG = this.speedMs * turnRate * 0.085;
     const targetRoll = THREE.MathUtils.clamp(lateralG * spec.bodyRollFactor, -0.17, 0.17);
     this.rollVel += ((targetRoll - this.bodyRoll) * 28 - this.rollVel * 5.8) * dt;
     this.bodyRoll += this.rollVel * dt;
@@ -1071,45 +1187,54 @@ export class YemenDriveEngine {
 
     for (let i = 0; i < 4; i++) {
       const bounce =
-        Math.sin(this.s * 2.1 + i * 1.35) * hazardInfo.roughness * Math.min(1, speedKmh / 28) * 0.5 +
-        (hazardInfo.activeHazard ? bumpTarget * 0.65 : 0);
+        Math.sin(this.travelDistAccum * 2.1 + i * 1.35) * postHit.roughness * Math.min(1, speedKmh / 28) * 0.5 +
+        (postHit.activeHazard ? bumpTarget * 0.65 : 0);
       this.wheelBounce[i] = THREE.MathUtils.damp(this.wheelBounce[i], bounce, 18, dt);
     }
     this.wheelSpin += (this.speedMs / 0.4) * dt;
 
     // 9) الصوتيات (محرك + انزلاق/فرامل)
     this.audio.updateEngine(this.rpmRatio, throttle, spec.enginePitchBase, true);
-    const isDirtLike = surface === 'dirt' || surface === 'gravel';
+    const isDirtLike = surface === 'dirt' || surface === 'gravel' || surface === 'offroad';
     const skidAmt =
       speedKmh > 14
         ? Math.max(handbrake * 0.9, brake > 0.7 ? 0.5 : 0, this.driftSlip * 0.75)
         : 0;
     this.audio.updateSkid(skidAmt, isDirtLike);
 
-    // 10) حركة المرور والاصطدامات
+    // 10) حركة المرور والاصطدامات الواقعية غير الحابسة
     this.updateTraffic(dt);
     this.checkTrafficCollisions(spec);
 
-    // 11) الغبار خلف الإطارات الخلفية
-    const dustBase = surface === 'dirt' ? 1.0 : surface === 'gravel' ? 0.75 : surface === 'worn_asphalt' ? 0.25 : 0.08;
-    const dustFactor = Math.max(dustBase, this.driftSlip * 0.9);
-    if (speedKmh > 10 && dustFactor > 0.14) {
+    // 11) الغبار خلف الإطارات الخلفية (أكثر كثافة خارج الأسفلت)
+    const dustBase =
+      surface === 'offroad'
+        ? 1.25
+        : surface === 'dirt'
+          ? 1.0
+          : surface === 'gravel'
+            ? 0.75
+            : surface === 'worn_asphalt'
+              ? 0.25
+              : 0.08;
+    const dustFactor = Math.max(dustBase, this.driftSlip * 0.95);
+    if (speedKmh > 8 && dustFactor > 0.14) {
       this.dustSpawnTimer -= dt;
       if (this.dustSpawnTimer <= 0) {
-        this.dustSpawnTimer = Math.max(0.038, 0.14 - (speedKmh / 140) * 0.09);
+        this.dustSpawnTimer = Math.max(0.032, 0.13 - (speedKmh / 140) * 0.09);
         if (this.vehicleRig) {
           for (const side of [-1, 1]) {
             _tempVec.copy(this.vehicleRig.exhaustLocal);
             _tempVec.x = side * spec.halfWidth * 0.78;
             this.vehicleRig.root.localToWorld(_tempVec);
-            this.spawnDust(_tempVec, dustFactor * Math.min(1, speedKmh / 55));
+            this.spawnDust(_tempVec, dustFactor * Math.min(1, speedKmh / 48));
           }
         }
       }
     }
 
     this.checkHazardsAndCheckpoints();
-    this.syncVehicleTransform(brake + handbrake, this.gearValue === -1 ? 1 : 0);
+    this.syncVehicleTransform(brake + handbrake, this.gearValue === -1 || this.speedMs < -0.25 ? 1 : 0);
 
     if (this.alertTimer > 0) {
       this.alertTimer -= dt;
@@ -1151,18 +1276,26 @@ export class YemenDriveEngine {
   private checkTrafficCollisions(spec: typeof VEHICLE_SPECS[VehicleId]): void {
     for (const tr of this.trafficActors) {
       if (tr.hitCooldown > 0) continue;
-      const ds = Math.abs(this.s - tr.s);
-      const dl = Math.abs(this.lateral - tr.lateral);
-      if (ds < spec.halfLength + tr.halfLen - 0.3 && dl < spec.halfWidth + tr.halfWidth - 0.15) {
-        tr.hitCooldown = 1.2;
-        const relSpeed = Math.abs(this.speedMs) + (tr.kind === 'oncoming' ? tr.speed * 0.65 : 2);
-        this.speedMs = -Math.min(5, Math.abs(this.speedMs) * 0.35 + 2);
-        this.lateral += this.lateral >= tr.lateral ? 0.55 : -0.55;
+      const dx = this.worldX - tr.mesh.position.x;
+      const dz = this.worldZ - tr.mesh.position.z;
+      const distSq = dx * dx + dz * dz;
+      const minRadius = spec.halfWidth + tr.halfWidth + 0.55;
+      if (distSq < minRadius * minRadius) {
+        tr.hitCooldown = 1.1;
+        const dist = Math.sqrt(distSq) || 0.01;
+        const pushX = dx / dist;
+        const pushZ = dz / dist;
+        // إبعاد سلس لا يجمّد السيارة ولا يحصرها
+        const sep = minRadius - dist + 0.45;
+        this.worldX += pushX * sep;
+        this.worldZ += pushZ * sep;
+        const relSpeed = Math.abs(this.speedMs) + (tr.kind === 'oncoming' ? tr.speed * 0.55 : 1.5);
+        this.speedMs *= 0.45;
         this.collisionsCount++;
         this.applyDamage(
-          10 + relSpeed * 1.1,
-          6 + relSpeed * 0.6,
-          tr.kind === 'parked' ? 'اصطدام بسيارة متوقفة!' : 'اصطدام بسيارة قادمة!',
+          8 + relSpeed * 0.9,
+          5 + relSpeed * 0.45,
+          'احتكاك بسيارة قادمة!',
           true,
         );
       }
@@ -1182,19 +1315,22 @@ export class YemenDriveEngine {
 
   private checkHazardsAndCheckpoints(): void {
     const roadLen = this.route.totalLength;
-    const t = this.s / roadLen;
+    const t = this.closestT;
+    const halfW = this.route.spec.roadWidth / 2;
 
-    for (const h of this.route.spec.hazards) {
-      if (this.warnedHazards.has(h.id)) continue;
-      const distMeters = (h.t - t) * roadLen;
-      if (distMeters > 4 && distMeters < 40) {
-        this.warnedHazards.add(h.id);
-        this.showAlert(h.warning, 'warning', 2.4);
+    if (!this.isOffRoad) {
+      for (const h of this.route.spec.hazards) {
+        if (this.warnedHazards.has(h.id)) continue;
+        const distMeters = (h.t - t) * roadLen;
+        if (distMeters > 4 && distMeters < 40) {
+          this.warnedHazards.add(h.id);
+          this.showAlert(h.warning, 'warning', 2.4);
+        }
       }
     }
 
     const cp = this.route.spec.checkpoints[this.nextCpIndex];
-    if (cp && t >= cp.t) {
+    if (cp && Math.abs(t - cp.t) < 0.025 && this.distToRoadMeters < halfW + 12) {
       const isFinal = this.nextCpIndex === this.route.spec.checkpoints.length - 1;
       if (isFinal) {
         this.phase = 'victory';
@@ -1243,16 +1379,9 @@ export class YemenDriveEngine {
 
   private syncVehicleTransform(brakeAmount: number, reverseAmount: number): void {
     if (!this.vehicleRig) return;
-    const t = THREE.MathUtils.clamp(this.s / this.route.totalLength, 0, 1);
-    const slope = this.route.sampleAt(t, _pos, _tan, _right);
-
-    this.vehicleRig.root.position.copy(_pos).addScaledVector(_right, this.lateral);
-    this.vehicleRig.root.position.y += 0.04;
-
-    const roadYaw = Math.atan2(-_tan.x, -_tan.z);
-    const pitchSlope = Math.asin(THREE.MathUtils.clamp(slope, -0.5, 0.5));
+    this.vehicleRig.root.position.set(this.worldX, this.worldY + 0.04, this.worldZ);
     this.vehicleRig.root.rotation.order = 'YXZ';
-    this.vehicleRig.root.rotation.set(pitchSlope, roadYaw - this.relYaw, 0);
+    this.vehicleRig.root.rotation.set(this.terrainPitch, this.worldYaw, this.terrainRoll);
 
     // حركة الهيكل المعلّق
     this.vehicleRig.bodyGroup.position.y = this.suspOffset * 0.65;
@@ -1361,7 +1490,7 @@ export class YemenDriveEngine {
   private pushHudSnapshot(force: boolean): void {
     if (this.disposed && !force) return;
     const spec = VEHICLE_SPECS[this.vehicleId];
-    const progress = THREE.MathUtils.clamp(this.s / this.route.totalLength, 0, 1);
+    const progress = THREE.MathUtils.clamp(this.closestT, 0, 1);
     const totalKm = this.route.spec.displayDistanceKm;
     const distanceKm = progress * totalKm;
     const cp = this.route.spec.checkpoints[Math.min(this.nextCpIndex, this.route.spec.checkpoints.length - 1)];
@@ -1369,6 +1498,9 @@ export class YemenDriveEngine {
     const mapPos = this.vehicleRig
       ? this.route.projectWorldToMinimap(this.vehicleRig.root.position)
       : {x: 50, y: 50};
+    const nearestRoadMapPos = this.route.projectWorldToMinimap(_nearestRoadPos);
+    this.route.sampleAt(cp.t, _nextCpPos, _tan, _right);
+    const nextCheckpointMapPos = this.route.projectWorldToMinimap(_nextCpPos);
 
     const trafficMapDots: MinimapTrafficDot[] = this.trafficActors.map((tr) => {
       const p = this.route.projectWorldToMinimap(tr.mesh.position);
@@ -1406,7 +1538,7 @@ export class YemenDriveEngine {
       engineTemp: Math.round(this.engineTemp),
       overheating: this.overheating,
       outOfFuel: this.outOfFuel,
-      surface: this.route.getSurfaceAt(progress),
+      surface: this.currentSurface,
       muted: this.audio.isMuted(),
       slopeDeg: Math.round(Math.asin(THREE.MathUtils.clamp(this.slopeSin, -1, 1)) * (180 / Math.PI)),
       steerVisual: this.steerVisual,
@@ -1415,6 +1547,12 @@ export class YemenDriveEngine {
       alertSeq: this.alertSeq,
       impactSeq: this.impactSeq,
       playerMapPos: mapPos,
+      playerHeadingRad: this.worldYaw,
+      nearestRoadMapPos,
+      nextCheckpointMapPos,
+      isOffRoad: this.isOffRoad,
+      distToRoadMeters: Math.round(this.distToRoadMeters),
+      compassLabel: yawToCompassLabel(this.worldYaw),
       trafficMapDots,
       collisionsCount: this.collisionsCount,
       bestTimeSec: this.getBestTime(),

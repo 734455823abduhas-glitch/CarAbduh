@@ -65,22 +65,21 @@ export const ROUTE_SPECS: Record<RouteId, RouteSpec> = {
       {id: 'h12', type: 'pothole', t: 0.94, lateralOffset: 1.4, length: 3.2, width: 2.6, height: -0.2, warning: 'انتبه لحفرة قرب خط النهاية'},
     ],
     traffic: [
-      {id: 'tr1', kind: 'oncoming', t: 0.24, lateralOffset: -2.2, speed: 9.5, color: 0xebe4d6, cargoColor: 0x8b6e4e, modelType: 'pickup'},
-      {id: 'tr2', kind: 'parked', t: 0.38, lateralOffset: 2.65, speed: 0, color: 0x51687d, cargoColor: 0x5c4732, modelType: 'pickup'},
-      {id: 'tr3', kind: 'oncoming', t: 0.56, lateralOffset: -2.15, speed: 8.0, color: 0xb94a36, cargoColor: 0x5c4732, modelType: 'truck'},
-      {id: 'tr4', kind: 'oncoming', t: 0.76, lateralOffset: -2.2, speed: 8.5, color: 0xd9d2c5, cargoColor: 0x6f5a3e, modelType: 'sedan'},
-      {id: 'tr5', kind: 'parked', t: 0.84, lateralOffset: -2.55, speed: 0, color: 0xc29e4c, cargoColor: 0x5c4732, modelType: 'truck'},
-      {id: 'tr6', kind: 'oncoming', t: 0.96, lateralOffset: -2.1, speed: 7.5, color: 0xe8e2d8, cargoColor: 0x7c6244, modelType: 'pickup'},
+      {id: 'tr1', kind: 'oncoming', t: 0.24, lateralOffset: -2.2, speed: 8.8, color: 0xebe4d6, cargoColor: 0x8b6e4e, modelType: 'pickup'},
+      {id: 'tr2', kind: 'oncoming', t: 0.42, lateralOffset: -2.3, speed: 7.2, color: 0x51687d, cargoColor: 0x5c4732, modelType: 'pickup'},
+      {id: 'tr3', kind: 'oncoming', t: 0.58, lateralOffset: -2.25, speed: 7.8, color: 0xb94a36, cargoColor: 0x5c4732, modelType: 'truck'},
+      {id: 'tr4', kind: 'oncoming', t: 0.76, lateralOffset: -2.25, speed: 8.2, color: 0xd9d2c5, cargoColor: 0x6f5a3e, modelType: 'sedan'},
+      {id: 'tr5', kind: 'oncoming', t: 0.94, lateralOffset: -2.2, speed: 7.4, color: 0xe8e2d8, cargoColor: 0x7c6244, modelType: 'pickup'},
     ],
   },
   fariyat: {
     id: 'fariyat',
     name: 'طريق الفرعيات الجبلي',
     shortName: 'الفرعيات',
-    description: 'طريق فرعي ضيق ووعر بين الشعاب والحجارة، يحتاج عزم 4L وقيادة متزنة فوق الطعجات والمطبات.',
+    description: 'طريق فرعي ضيق ووعر بين الشعاب والحجارة، مفتوح بالكامل للنزول إلى الشعاب والفرعيات الجانبية.',
     displayDistanceKm: 7.4,
     startCoords: '13.289410, 44.418205',
-    roadWidth: 8.0,
+    roadWidth: 8.4,
     controlPoints: [
       [0, 0, 0],
       [18, 2.5, -80],
@@ -124,15 +123,67 @@ export const ROUTE_SPECS: Record<RouteId, RouteSpec> = {
       {id: 'fh10', type: 'bump', t: 0.93, lateralOffset: 0, length: 2.4, width: 7.2, height: 0.32, warning: 'مطب قبل مدخل القرية'},
     ],
     traffic: [
-      {id: 'ft1', kind: 'oncoming', t: 0.28, lateralOffset: -2.0, speed: 7.5, color: 0xebe3d5, cargoColor: 0x6b533b, modelType: 'pickup'},
-      {id: 'ft2', kind: 'parked', t: 0.46, lateralOffset: 2.35, speed: 0, color: 0x7c8a72, cargoColor: 0x5c4732, modelType: 'pickup'},
-      {id: 'ft3', kind: 'oncoming', t: 0.67, lateralOffset: -1.95, speed: 7.0, color: 0xc29e4c, cargoColor: 0x5c4732, modelType: 'truck'},
-      {id: 'ft4', kind: 'oncoming', t: 0.88, lateralOffset: -2.0, speed: 7.5, color: 0xd9d2c5, cargoColor: 0x7c6244, modelType: 'pickup'},
+      {id: 'ft1', kind: 'oncoming', t: 0.28, lateralOffset: -2.0, speed: 7.2, color: 0xebe3d5, cargoColor: 0x6b533b, modelType: 'pickup'},
+      {id: 'ft2', kind: 'oncoming', t: 0.49, lateralOffset: -2.1, speed: 6.8, color: 0x7c8a72, cargoColor: 0x5c4732, modelType: 'pickup'},
+      {id: 'ft3', kind: 'oncoming', t: 0.69, lateralOffset: -2.05, speed: 6.8, color: 0xc29e4c, cargoColor: 0x5c4732, modelType: 'truck'},
+      {id: 'ft4', kind: 'oncoming', t: 0.89, lateralOffset: -2.0, speed: 7.2, color: 0xd9d2c5, cargoColor: 0x7c6244, modelType: 'pickup'},
     ],
   },
 };
 
 export const ROUTE_ORDER: RouteId[] = ['qabaytah', 'fariyat'];
+
+export const TERRAIN_OFFSETS = [0, 4.5, 13, 28, 56, 102, 168, 240] as const;
+
+/**
+ * دالة الارتفاع المشتركة بين الرسم (worldBuilder) والفيزياء (GameEngine)
+ * تضمن تطابق التضاريس بالكامل مع أكتاف ترابية وشعاب مفتوحة وقابلة للقيادة
+ */
+export function computeMountainTerrainDy(
+  t: number,
+  side: -1 | 1,
+  distOut: number,
+  x: number,
+  z: number,
+): number {
+  if (distOut <= 0.001) return -0.06;
+
+  const mountainBias = Math.sin(t * Math.PI * 5.2 + 0.6) * side;
+
+  // موجات تضاريس طبيعية متصلة
+  const ridge =
+    Math.sin(x * 0.04 + z * 0.028) * 3.6 +
+    Math.cos(x * 0.088 - z * 0.068) * 1.9 +
+    Math.abs(Math.sin(x * 0.016 + z * 0.013)) * 8.5;
+
+  // أكتاف وشعاب قريبة سلسة وقابلة للقيادة (بدون جرف عمودي مفاجئ)
+  if (distOut <= 13) {
+    const u = distOut / 13;
+    const gentleRoll = Math.sin(x * 0.09 + z * 0.07) * 0.45 * u;
+    const baseShoulder = mountainBias > 0 ? 0.55 * u + u * u * 1.2 : -0.45 * u - u * u * 0.9;
+    return -0.06 + baseShoulder + gentleRoll;
+  }
+
+  // استمرارية ناعمة بعد 13م نحو السفوح والوديان والجبال المقابلة
+  const edgeU = 1.0;
+  const edgeRoll = Math.sin(x * 0.09 + z * 0.07) * 0.45 * edgeU;
+  const edgeBase = -0.06 + (mountainBias > 0 ? 1.75 : -1.35) + edgeRoll;
+  const extra = distOut - 13;
+  const blend = Math.min(1, extra / 22);
+
+  if (mountainBias > -0.15) {
+    // سفح جبلي صاعد قابل للتسلق بالدبل ثم قمم أعلى في البعيد
+    const slope = extra < 43 ? extra * 0.2 : 8.6 + (extra - 43) * 0.34;
+    return edgeBase + slope + ridge * blend * (0.28 + Math.min(1.1, extra / 95));
+  } else {
+    // وادٍ وشعب واسع قابل للنزول ثم تلال وجبال مقابلة بعيدة
+    if (extra < 45) {
+      return edgeBase - extra * 0.14 + ridge * blend * 0.26;
+    }
+    const valleyBottom = edgeBase - 45 * 0.14;
+    return valleyBottom + (extra - 45) * 0.26 + ridge * blend * 0.85;
+  }
+}
 
 export interface RoadSample {
   position: THREE.Vector3;
@@ -141,6 +192,22 @@ export interface RoadSample {
   t: number;
   slope: number;
   surface: RoadSurface;
+}
+
+export interface TerrainHit {
+  height: number;
+  surface: RoadSurface;
+  isOffRoad: boolean;
+  distFromRoad: number;
+  signedLateral: number;
+  closestT: number;
+  closestIdx: number;
+  closestPos: THREE.Vector3;
+  roadTangent: THREE.Vector3;
+  roadRight: THREE.Vector3;
+  dyHazard: number;
+  activeHazard: RoadHazard | null;
+  roughness: number;
 }
 
 export class RoutePath {
@@ -269,6 +336,114 @@ export class RoutePath {
     }
 
     return {dy, activeHazard, roughness};
+  }
+
+  /**
+   * فحص ارتفاع التضاريس ونوع السطح عند أي نقطة عالمية (x, z)
+   * بدون جدران غير مرئية — يربط الطريق المرصود بالسفوح والوديان المحيطة بسلاسة
+   */
+  public sampleWorldTerrainAt(x: number, z: number, hintIdx = -1, out?: TerrainHit): TerrainHit {
+    const n = this.sampleCount;
+    let bestIdx = 0;
+    let bestDistSq = Infinity;
+    let bestU = 0;
+
+    const searchRange = (start: number, end: number) => {
+      const s0 = Math.max(0, start);
+      const e0 = Math.min(n - 1, end);
+      for (let i = s0; i <= e0; i++) {
+        const a = this.samples[i].position;
+        const b = this.samples[i + 1].position;
+        const abx = b.x - a.x;
+        const abz = b.z - a.z;
+        const abLenSq = abx * abx + abz * abz;
+        let u = 0;
+        if (abLenSq > 1e-6) {
+          u = ((x - a.x) * abx + (z - a.z) * abz) / abLenSq;
+          if (u < 0) u = 0;
+          else if (u > 1) u = 1;
+        }
+        const px = a.x + abx * u;
+        const pz = a.z + abz * u;
+        const dx = x - px;
+        const dz = z - pz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestIdx = i;
+          bestU = u;
+        }
+      }
+    };
+
+    if (hintIdx >= 0 && hintIdx < n) {
+      searchRange(hintIdx - 28, hintIdx + 28);
+      if (bestDistSq > 900) {
+        searchRange(0, n - 1);
+      }
+    } else {
+      searchRange(0, n - 1);
+    }
+
+    const s0 = this.samples[bestIdx];
+    const s1 = this.samples[bestIdx + 1];
+    const res: TerrainHit = out ?? {
+      height: 0,
+      surface: 'asphalt',
+      isOffRoad: false,
+      distFromRoad: 0,
+      signedLateral: 0,
+      closestT: 0,
+      closestIdx: 0,
+      closestPos: new THREE.Vector3(),
+      roadTangent: new THREE.Vector3(),
+      roadRight: new THREE.Vector3(),
+      dyHazard: 0,
+      activeHazard: null,
+      roughness: 0.02,
+    };
+
+    res.closestIdx = bestIdx;
+    res.closestT = THREE.MathUtils.lerp(s0.t, s1.t, bestU);
+    res.closestPos.lerpVectors(s0.position, s1.position, bestU);
+    res.roadTangent.lerpVectors(s0.tangent, s1.tangent, bestU).normalize();
+    res.roadRight.lerpVectors(s0.right, s1.right, bestU).normalize();
+
+    const dx = x - res.closestPos.x;
+    const dz = z - res.closestPos.z;
+    const signedLateral = dx * res.roadRight.x + dz * res.roadRight.z;
+    const distFromRoad = Math.sqrt(dx * dx + dz * dz);
+    res.signedLateral = signedLateral;
+    res.distFromRoad = distFromRoad;
+
+    const halfW = this.spec.roadWidth / 2;
+    const isOffRoad = distFromRoad > halfW + 0.65;
+    res.isOffRoad = isOffRoad;
+
+    if (!isOffRoad) {
+      const roadSurf = this.getSurfaceAt(res.closestT);
+      const sMeters = res.closestT * this.totalLength;
+      const hz = this.getHazardOffsetAt(sMeters, signedLateral);
+      res.surface = roadSurf;
+      res.height = res.closestPos.y + 0.03 + hz.dy;
+      res.dyHazard = hz.dy;
+      res.activeHazard = hz.activeHazard;
+      res.roughness = hz.roughness;
+    } else {
+      const side: -1 | 1 = signedLateral >= 0 ? 1 : -1;
+      const distOut = Math.min(TERRAIN_OFFSETS[TERRAIN_OFFSETS.length - 1], Math.max(0, distFromRoad - halfW));
+      const dyTerrain = computeMountainTerrainDy(res.closestT, side, distOut, x, z);
+      const bumpRipple =
+        Math.sin(x * 0.65 + z * 0.55) * 0.045 +
+        Math.cos(x * 1.4 - z * 1.15) * 0.025;
+      res.surface = 'offroad';
+      res.height = res.closestPos.y + dyTerrain;
+      res.dyHazard = bumpRipple;
+      res.activeHazard = null;
+      res.roughness = 0.125;
+    }
+
+    return res;
   }
 
   private buildMinimapData(): MinimapData {

@@ -70,6 +70,8 @@ function surfaceLabel(surface: HudSnapshot['surface']): string {
       return 'حصوي';
     case 'dirt':
       return 'ترابي';
+    case 'offroad':
+      return 'خارج الأسفلت';
   }
 }
 
@@ -222,10 +224,14 @@ export function DrivingHud({
               {hud.distanceKm.toFixed(2)}/{hud.totalKm.toFixed(2)}كم
             </span>
             <span className="font-mono tabular-nums text-[#f0e4ce]">{formatTime(hud.elapsedSec)}</span>
+            <span className="text-[#f0c775] font-bold">{hud.compassLabel}</span>
             <span className="text-[#cbb89b] hidden md:inline">
               التالي: {hud.nextCheckpointName} ({hud.nextCheckpointDistKm.toFixed(2)}كم)
             </span>
-            <span className="text-[#d6be98] hidden sm:inline">{surfaceLabel(hud.surface)}</span>
+            <span className={`hidden sm:inline ${hud.isOffRoad ? 'text-[#ffbe5c] font-bold' : 'text-[#d6be98]'}`}>
+              {surfaceLabel(hud.surface)}
+              {hud.isOffRoad ? ` (${hud.distToRoadMeters}م عن الطريق)` : ''}
+            </span>
           </div>
 
           {/* شريط مصغّر للوقود والحرارة والصحة */}
@@ -305,6 +311,10 @@ export function DrivingHud({
             <Minimap
               data={minimap}
               playerPos={hud.playerMapPos}
+              playerHeadingRad={hud.playerHeadingRad}
+              nearestRoadPos={hud.nearestRoadMapPos}
+              nextCheckpointPos={hud.nextCheckpointMapPos}
+              isOffRoad={hud.isOffRoad}
               trafficDots={hud.trafficMapDots}
               progress={hud.progress}
               size={84}

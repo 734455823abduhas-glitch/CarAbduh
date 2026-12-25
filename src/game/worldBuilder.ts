@@ -7,7 +7,7 @@
  */
 
 import * as THREE from 'three';
-import {RoutePath} from './routes';
+import {computeMountainTerrainDy, RoutePath, TERRAIN_OFFSETS} from './routes';
 import type {ProceduralTextureSet} from './textures';
 import type {QualityLevel, RoadSurface} from './types';
 
@@ -142,7 +142,7 @@ function buildTerrainRibbon(
   quality: QualityLevel,
 ): THREE.Mesh {
   const halfW = route.spec.roadWidth / 2;
-  const offsets = [0, 3.0, 9, 22, 48, 92, 160, 230];
+  const offsets = TERRAIN_OFFSETS;
   const cols = offsets.length;
   const rows = route.sampleCount + 1;
 
@@ -161,31 +161,12 @@ function buildTerrainRibbon(
   for (let i = 0; i < rows; i++) {
     const sample = route.samples[i];
     const t = sample.t;
-    const mountainBias = Math.sin(t * Math.PI * 5.2 + 0.6) * side;
 
     for (let j = 0; j < cols; j++) {
       const distOut = offsets[j];
       const x = sample.position.x + sample.right.x * side * (halfW + distOut);
       const z = sample.position.z + sample.right.z * side * (halfW + distOut);
-
-      let dy = -0.14;
-      if (j === 1) {
-        dy = mountainBias > 0 ? 0.68 : -0.82;
-      } else if (j >= 2) {
-        const ridge =
-          Math.sin(x * 0.042 + z * 0.03) * 4.8 +
-          Math.cos(x * 0.095 - z * 0.075) * 2.4 +
-          Math.abs(Math.sin(x * 0.017 + z * 0.014)) * 12.5;
-
-        if (mountainBias > -0.12) {
-          // قمم وجروف جبلية مدرجة
-          dy = distOut * 0.42 + ridge * (0.35 + j * 0.14);
-        } else {
-          // هاوية الوادي ثم سلسلة جبال مقابلة في البعيد
-          if (j <= 4) dy = -distOut * 0.36 + ridge * 0.3;
-          else dy = -16 + (distOut - 48) * 0.32 + ridge * 1.15;
-        }
-      }
+      const dy = computeMountainTerrainDy(t, side, distOut, x, z);
 
       const idx = (i * cols + j) * 3;
       positions[idx] = x;
@@ -493,54 +474,49 @@ export function buildMountainWorld(
     group.add(sign);
   }
 
-  // 5) حواجز إسمنتية وحجرية على حافة الهاوية (Jersey Barriers) + أعمدة إرشادية يمنية
-  const barrierCount = Math.floor(route.sampleCount / 2);
-  const barrierGeo = new THREE.BoxGeometry(0.46, 0.82, 2.7);
-  const barrierMat = new THREE.MeshStandardMaterial({color: 0xc2b9ab, roughness: 0.9});
-  const barriers = new THREE.InstancedMesh(barrierGeo, barrierMat, barrierCount);
-
-  const bollardGeo = new THREE.CylinderGeometry(0.11, 0.13, 0.98, 8);
+  // 5) أعمدة إرشادية يمنية متباعدة فقط (بدون حواجز صلبة تمنع النزول للتراب والفرعيات)
+  const bollardGeo = new THREE.CylinderGeometry(0.09, 0.11, 0.92, 8);
   const bollardMat = new THREE.MeshStandardMaterial({color: 0xe84830, roughness: 0.6});
-  const bollards = new THREE.InstancedMesh(bollardGeo, bollardMat, Math.floor(route.sampleCount / 4));
+  const bollardCapGeo = new THREE.CylinderGeometry(0.095, 0.095, 0.24, 8);
+  const bollardCapMat = new THREE.MeshStandardMaterial({color: 0xf4eee2, roughness: 0.55});
+  const maxBollards = Math.floor(route.sampleCount / 8) + 2;
+  const bollards = new THREE.InstancedMesh(bollardGeo, bollardMat, maxBollards);
+  const bollardCaps = new THREE.InstancedMesh(bollardCapGeo, bollardCapMat, maxBollards);
 
   const dummy = new THREE.Object3D();
-  let bIdx = 0;
   let bolIdx = 0;
 
-  for (let i = 3; i < route.sampleCount - 3; i += 2) {
+  for (let i = 6; i < route.sampleCount - 4; i += 8) {
     const s = route.samples[i];
-    // ضع الحاجز على جهة الهاوية دائماً
-    const valleySide = Math.sin(s.t * Math.PI * 5.2 + 0.6) > 0 ? -1 : 1;
-    if (bIdx < barrierCount) {
-      dummy.position.copy(s.position).addScaledVector(s.right, valleySide * (route.spec.roadWidth / 2 + 0.34));
-      dummy.position.y += 0.38;
-      dummy.rotation.set(0, Math.atan2(-s.tangent.x, -s.tangent.z), 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      barriers.setMatrixAt(bIdx, dummy.matrix);
-      bIdx++;
-    }
-    if (i % 4 === 0 && bolIdx < bollards.count) {
-      // أعمدة إرشادية يمنية على الجهة المقابلة
-      dummy.position.copy(s.position).addScaledVector(s.right, -valleySide * (route.spec.roadWidth / 2 + 0.55));
-      dummy.position.y += 0.45;
+    const side: -1 | 1 = Math.sin(s.t * Math.PI * 5.2 + 0.6) > 0 ? 1 : -1;
+    if (bolIdx < maxBollards) {
+      const distOut = 0.72;
+      const bx = s.position.x + s.right.x * side * (route.spec.roadWidth / 2 + distOut);
+      const bz = s.position.z + s.right.z * side * (route.spec.roadWidth / 2 + distOut);
+      const by = s.position.y + computeMountainTerrainDy(s.t, side, distOut, bx, bz);
+
+      dummy.position.set(bx, by + 0.44, bz);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       bollards.setMatrixAt(bolIdx, dummy.matrix);
+
+      dummy.position.set(bx, by + 0.78, bz);
+      dummy.updateMatrix();
+      bollardCaps.setMatrixAt(bolIdx, dummy.matrix);
       bolIdx++;
     }
   }
-  barriers.count = bIdx;
-  barriers.instanceMatrix.needsUpdate = true;
-  barriers.computeBoundingSphere();
   bollards.count = bolIdx;
   bollards.instanceMatrix.needsUpdate = true;
   bollards.computeBoundingSphere();
-  group.add(barriers, bollards);
+  bollardCaps.count = bolIdx;
+  bollardCaps.instanceMatrix.needsUpdate = true;
+  bollardCaps.computeBoundingSphere();
+  group.add(bollards, bollardCaps);
 
-  // 6) أكوام الحجارة والصخور (InstancedMesh)
-  const rockCount = quality === 'high' ? 420 : quality === 'medium' ? 280 : 140;
+  // 6) أكوام الحجارة والصخور موزعة طبيعياً بعيداً عن الأكتاف القابلة للقيادة
+  const rockCount = quality === 'high' ? 360 : quality === 'medium' ? 240 : 120;
   const rockGeo = new THREE.DodecahedronGeometry(1.0, 0);
   const rockMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 0.96, flatShading: true});
   const rocks = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
@@ -549,18 +525,21 @@ export function buildMountainWorld(
 
   for (let i = 0; i < rockCount; i++) {
     const t = rng();
-    const side = rng() < 0.5 ? -1 : 1;
+    const side: -1 | 1 = rng() < 0.5 ? -1 : 1;
     route.sampleAt(t, pos, tan, right);
-    const isShoulderPile = rng() < 0.42;
-    const offset = isShoulderPile
-      ? route.spec.roadWidth / 2 + 1.2 + rng() * 2.8
-      : route.spec.roadWidth / 2 + 7 + rng() * 28;
-    const sx = isShoulderPile ? 0.48 + rng() * 0.72 : 1.8 + rng() * 4.6;
-    const sy = sx * (0.55 + rng() * 0.65);
-    const sz = sx * (0.7 + rng() * 0.6);
+    const isSmallStone = rng() < 0.28;
+    const distOut = isSmallStone
+      ? 2.8 + rng() * 6.0
+      : 16 + rng() * 44;
+    const sx = isSmallStone ? 0.32 + rng() * 0.42 : 1.7 + rng() * 4.2;
+    const sy = sx * (0.48 + rng() * 0.62);
+    const sz = sx * (0.7 + rng() * 0.58);
 
-    dummy.position.copy(pos).addScaledVector(right, side * offset);
-    dummy.position.y += isShoulderPile ? sy * 0.25 : sy * 0.4 + (offset - 6) * 0.14;
+    const rx = pos.x + right.x * side * (route.spec.roadWidth / 2 + distOut);
+    const rz = pos.z + right.z * side * (route.spec.roadWidth / 2 + distOut);
+    const ry = pos.y + computeMountainTerrainDy(t, side, distOut, rx, rz);
+
+    dummy.position.set(rx, ry + sy * 0.28, rz);
     dummy.rotation.set(rng() * Math.PI, rng() * Math.PI, rng() * Math.PI);
     dummy.scale.set(sx, sy, sz);
     dummy.updateMatrix();
@@ -573,7 +552,7 @@ export function buildMountainWorld(
   rocks.computeBoundingSphere();
   group.add(rocks);
 
-  // 7) أشجار جبلية جافة (سمر / طلح)
+  // 7) أشجار جبلية جافة (سمر / طلح) متناثرة على السفوح والوديان
   const treeCount = quality === 'high' ? 88 : quality === 'medium' ? 60 : 30;
   const trunkGeo = new THREE.CylinderGeometry(0.14, 0.24, 2.3, 6);
   const trunkMat = new THREE.MeshStandardMaterial({color: 0x56412f, roughness: 0.96});
@@ -586,19 +565,22 @@ export function buildMountainWorld(
 
   for (let i = 0; i < treeCount; i++) {
     const t = 0.03 + rng() * 0.94;
-    const side = rng() < 0.5 ? -1 : 1;
+    const side: -1 | 1 = rng() < 0.5 ? -1 : 1;
     route.sampleAt(t, pos, tan, right);
-    const dist = route.spec.roadWidth / 2 + 5.6 + rng() * 15;
+    const distOut = 9.5 + rng() * 24;
     const scale = 0.8 + rng() * 0.7;
 
-    dummy.position.copy(pos).addScaledVector(right, side * dist);
-    dummy.position.y += 1.0 * scale + 0.1;
+    const tx = pos.x + right.x * side * (route.spec.roadWidth / 2 + distOut);
+    const tz = pos.z + right.z * side * (route.spec.roadWidth / 2 + distOut);
+    const ty = pos.y + computeMountainTerrainDy(t, side, distOut, tx, tz);
+
+    dummy.position.set(tx, ty + 1.0 * scale, tz);
     dummy.rotation.set(0, rng() * Math.PI * 2, (rng() - 0.5) * 0.12);
     dummy.scale.set(scale, scale, scale);
     dummy.updateMatrix();
     trunks.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.y += 1.3 * scale;
+    dummy.position.y = ty + 2.3 * scale;
     dummy.updateMatrix();
     crowns.setMatrixAt(i, dummy.matrix);
 
@@ -612,20 +594,23 @@ export function buildMountainWorld(
   crowns.computeBoundingSphere();
   group.add(trunks, crowns);
 
-  // 8) قرى ومبانٍ حجرية يمنية
+  // 8) قرى ومبانٍ حجرية يمنية على جوانب الطريق المفتوحة
   const houseTargets = [0.04, 0.17, 0.2, 0.37, 0.41, 0.57, 0.77, 0.81, 0.955, 0.985];
   houseTargets.forEach((ht, idx) => {
     route.sampleAt(ht, pos, tan, right);
-    const side = idx % 2 === 0 ? 1 : -1;
-    const dist = route.spec.roadWidth / 2 + 11 + (idx % 3) * 3.8;
+    const side: -1 | 1 = idx % 2 === 0 ? 1 : -1;
+    const distOut = 14 + (idx % 3) * 4.8;
+    const hx = pos.x + right.x * side * (route.spec.roadWidth / 2 + distOut);
+    const hz = pos.z + right.z * side * (route.spec.roadWidth / 2 + distOut);
+    const hy = pos.y + computeMountainTerrainDy(ht, side, distOut, hx, hz);
+
     const house = buildYemeniHouse(
       6.2 + (idx % 3) * 1.6,
       5.8 + ((idx + 1) % 3) * 2.6,
       5.8 + (idx % 2) * 1.8,
       idx % 2 === 0 ? textures.houseWall : textures.houseWallDark,
     );
-    house.position.copy(pos).addScaledVector(right, side * dist);
-    house.position.y -= 0.4;
+    house.position.set(hx, hy - 0.55, hz);
     house.rotation.y = Math.atan2(-tan.x, -tan.z) + (idx % 2 === 0 ? 0.1 : -0.15);
     group.add(house);
   });

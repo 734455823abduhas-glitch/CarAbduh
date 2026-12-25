@@ -3,6 +3,10 @@ import type {MinimapData, MinimapPoint, MinimapTrafficDot} from '../game/types';
 interface MinimapProps {
   data: MinimapData | null;
   playerPos: MinimapPoint;
+  playerHeadingRad?: number;
+  nearestRoadPos?: MinimapPoint | null;
+  nextCheckpointPos?: MinimapPoint | null;
+  isOffRoad?: boolean;
   trafficDots?: MinimapTrafficDot[];
   progress: number;
   size?: number;
@@ -11,11 +15,16 @@ interface MinimapProps {
 
 /**
  * خريطة مصغرة رادارية (Radar Minimap):
- * تعرض انحناء الطريق، نقاط المحطات والوقود، المطبات/المنعطفات، والسيارات القادمة/المتوقفة مباشرة.
+ * تعرض انحناء الطريق، نقاط المحطات والوقود، خط العودة للطريق عند الخروج عنه،
+ * وسهم اتجاه السيارة الدقيق (360°).
  */
 export function Minimap({
   data,
   playerPos,
+  playerHeadingRad = 0,
+  nearestRoadPos = null,
+  nextCheckpointPos = null,
+  isOffRoad = false,
   trafficDots = [],
   progress,
   size = 104,
@@ -36,6 +45,8 @@ export function Minimap({
     .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
     .join(' ');
 
+  const arrowDeg = (-playerHeadingRad * 180) / Math.PI;
+
   return (
     <svg
       width={size}
@@ -48,6 +59,9 @@ export function Minimap({
       {/* دوائر رادار خفيفة */}
       <circle cx="50" cy="50" r="22" fill="none" stroke="rgba(220,192,150,0.08)" strokeWidth="0.8" />
       <circle cx="50" cy="50" r="40" fill="none" stroke="rgba(220,192,150,0.08)" strokeWidth="0.8" />
+      <text x="50" y="8" textAnchor="middle" fill="rgba(232,199,145,0.55)" fontSize="6.5" fontWeight="700">
+        ش
+      </text>
 
       {/* المسار الكامل */}
       <path
@@ -70,7 +84,21 @@ export function Minimap({
         />
       )}
 
-      {/* علامات المطبات والعقبات القادمة (أصفر) */}
+      {/* خط إرشادي متقطع يربط السيارة بأقرب نقطة على الطريق عند الخروج للفرعيات */}
+      {isOffRoad && nearestRoadPos && (
+        <line
+          x1={playerPos.x}
+          y1={playerPos.y}
+          x2={nearestRoadPos.x}
+          y2={nearestRoadPos.y}
+          stroke="#f0b446"
+          strokeWidth="1.6"
+          strokeDasharray="2.8 2.2"
+          strokeLinecap="round"
+        />
+      )}
+
+      {/* علامات المطبات والعقبات القادمة */}
       {data.hazards.map((hz, i) =>
         hz.t >= progress - 0.03 ? (
           <circle
@@ -101,28 +129,42 @@ export function Minimap({
         );
       })}
 
-      {/* السيارات القادمة والمتوقفة (رادار حي) */}
+      {/* حلقة تحديد المحطة التالية */}
+      {nextCheckpointPos && (
+        <circle
+          cx={nextCheckpointPos.x}
+          cy={nextCheckpointPos.y}
+          r="5.6"
+          fill="none"
+          stroke="#56c484"
+          strokeWidth="1.2"
+          strokeDasharray="2.2 1.6"
+        />
+      )}
+
+      {/* السيارات القادمة (رادار حي) */}
       {trafficDots.map((tr, i) => (
         <circle
           key={`tr-${i}`}
           cx={tr.x}
           cy={tr.y}
-          r={tr.kind === 'oncoming' ? 2.6 : 2.1}
-          fill={tr.kind === 'oncoming' ? '#58c7ff' : '#d6b26f'}
+          r={2.5}
+          fill="#58c7ff"
           stroke="#101010"
           strokeWidth="0.7"
         />
       ))}
 
-      {/* موقع اللاعب */}
-      <circle
-        cx={playerPos.x}
-        cy={playerPos.y}
-        r="4.2"
-        fill="#f05a3a"
-        stroke="#fff6e5"
-        strokeWidth="1.5"
-      />
+      {/* سهم موقع واتجاه اللاعب (360°) */}
+      <g transform={`translate(${playerPos.x.toFixed(1)} ${playerPos.y.toFixed(1)}) rotate(${arrowDeg.toFixed(1)})`}>
+        <polygon
+          points="0,-5.8 4.2,4.4 0,2.2 -4.2,4.4"
+          fill="#f05a3a"
+          stroke="#fff6e5"
+          strokeWidth="1.15"
+          strokeLinejoin="round"
+        />
+      </g>
     </svg>
   );
 }
