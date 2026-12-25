@@ -89,3 +89,10 @@
     animation: none;
   }
 }
+
+/* إظهار تنبيه تدوير الهاتف للوضع الأفقي في الشاشات العمودية الصغيرة */
+@media (orientation: portrait) and (max-width: 900px) {
+  .portrait-warning {
+    display: flex !important;
+  }
+}

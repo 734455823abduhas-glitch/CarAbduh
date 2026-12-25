@@ -1,21 +1,29 @@
 /**
- * أنواع البيانات الأساسية للعبة: محاكاة طرق اليمن — رحلة القبيطة والفرعيات
+ * أنواع البيانات الأساسية للنسخة المطوّرة من: محاكاة طرق اليمن — رحلة القبيطة والفرعيات
  */
 
 export type GamePhase = 'title' | 'playing' | 'paused' | 'victory' | 'breakdown';
 
 export type DriveMode = '2H' | '4H' | '4L';
 
-export type CameraMode = 'chase' | 'close' | 'hood';
+export type CameraMode = 'chase' | 'hood' | 'interior' | 'aerial';
 
-export type QualityLevel = 'low' | 'medium';
+export type QualityLevel = 'low' | 'medium' | 'high';
+
+export type ControlMode = 'wheel' | 'tilt' | 'buttons';
+
+export type TransmissionMode = 'manual' | 'auto';
+
+export type GearValue = -1 | 0 | 1 | 2 | 3 | 4 | 5; // -1 = R, 0 = N
+
+export type TurnSignal = 'off' | 'left' | 'right' | 'hazard';
 
 export type RoadSurface = 'asphalt' | 'worn_asphalt' | 'gravel' | 'dirt';
 
 export type VehicleId =
+  | 'shas'
   | 'hilux_double'
   | 'hilux_single'
-  | 'shas'
   | 'prado'
   | 'dabab';
 
@@ -25,6 +33,9 @@ export interface VehicleSpec {
   id: VehicleId;
   name: string;
   subtitle: string;
+  fuelLabel: 'بنزين' | 'ديزل';
+  /** سعة الخزان الافتراضية (وحدة نسبية 100%) */
+  fuelEfficiency: number;
   /** السرعة القصوى (كم/س) */
   maxSpeedKmh: number;
   /** قوة التسارع الأساسية */
@@ -33,60 +44,45 @@ export interface VehicleSpec {
   torqueRating: number;
   /** الثبات والتماسك الجانبي (0..1) */
   stabilityRating: number;
-  /** تقييم السرعة المعروض في الواجهة (0..100) */
+  /** تقييمات الواجهة (0..100) */
   statSpeed: number;
-  /** تقييم الثبات المعروض في الواجهة (0..100) */
   statStability: number;
-  /** تقييم التسلق والعزم المعروض في الواجهة (0..100) */
   statClimb: number;
-  /** قساوة النابض في نظام التعليق */
+  /** نظام التعليق */
   suspensionStiffness: number;
-  /** التخميد في نظام التعليق */
   suspensionDamping: number;
-  /** ارتفاع الخلوص الأرضي */
   rideHeight: number;
-  /** معامل حساسية الميلان الجانبي */
   bodyRollFactor: number;
-  /** قوة الكبح */
   brakeForce: number;
-  /** طول/عرض السيارة لحساب التصادم */
   halfLength: number;
   halfWidth: number;
-  /** معامل نغمة المحرك الصوتية */
   enginePitchBase: number;
-  /** اللون الأساسي للهيكل */
+  /** نسب القير (تؤثر على الـ RPM والسرعة القصوى لكل ترس) */
+  gearMaxKmh: Record<1 | 2 | 3 | 4 | 5, number>;
   bodyColor: number;
-  /** لون الخط/الزخرفة الجانبية */
   stripeColor: number;
-  /** عدد العجلات (3 للدباب، 4 للبقية) */
+  stripeAccent: number;
   wheelCount: 3 | 4;
-  /** معامل المتانة ضد الصدمات */
   durability: number;
 }
 
 export interface RouteCheckpoint {
   id: string;
   name: string;
-  /** المسافة على المنحنى الهندسي (0..1) */
   t: number;
-  /** وصف مختصر يظهر عند الوصول */
   hint: string;
+  /** هل تحتوي المحطة على نقطة تزويد وقود وتبريد */
+  hasFuel?: boolean;
 }
 
 export interface RoadHazard {
   id: string;
   type: 'bump' | 'pothole' | 'washout' | 'hairpin' | 'steep';
-  /** المسافة الهندسية على المنحنى (0..1) */
   t: number;
-  /** الإزاحة الجانبية عن منتصف الطريق (بالمتر) */
   lateralOffset: number;
-  /** طول العائق */
   length: number;
-  /** عرض العائق */
   width: number;
-  /** ارتفاع المطب أو عمق الحفرة */
   height: number;
-  /** نص الإشعار عند الاقتراب */
   warning: string;
 }
 
@@ -106,17 +102,10 @@ export interface RouteSpec {
   name: string;
   shortName: string;
   description: string;
-  /** المسافة الواقعية المعروضة بالكيلومتر */
   displayDistanceKm: number;
-  /** إحداثيات البداية */
   startCoords: string;
-  /** متوسط طول الطريق داخل المشهد ثلاثي الأبعاد (بالمتر) */
-  worldLengthHint: number;
-  /** نقاط مسار المنحنى */
-  controlPoints: Array<[number, number, number]>;
-  /** عرض الطريق الأساسي */
   roadWidth: number;
-  /** توزيع نوع السطح */
+  controlPoints: Array<[number, number, number]>;
   surfaceSegments: Array<{from: number; to: number; surface: RoadSurface}>;
   checkpoints: RouteCheckpoint[];
   hazards: RoadHazard[];
@@ -126,15 +115,36 @@ export interface RouteSpec {
 export interface ControlState {
   throttle: number; // 0..1
   brake: number; // 0..1
+  handbrake: number; // 0..1
+  clutch: number; // 0..1
   steerLeft: number; // 0..1
   steerRight: number; // 0..1
-  steerWheel: number; // -1..1 اختياري للمقود باللمس
+  steerWheel: number; // -1..1 (من المقود أو الجيروسكوب)
   horn: boolean;
 }
 
 export interface MinimapPoint {
   x: number;
   y: number;
+}
+
+export interface MinimapTrafficDot {
+  x: number;
+  y: number;
+  kind: 'oncoming' | 'parked';
+}
+
+export interface MinimapHazardDot {
+  x: number;
+  y: number;
+  type: RoadHazard['type'];
+  t: number;
+}
+
+export interface MinimapData {
+  points: MinimapPoint[];
+  checkpoints: Array<{name: string; x: number; y: number; t: number; hasFuel?: boolean}>;
+  hazards: MinimapHazardDot[];
 }
 
 export interface HudSnapshot {
@@ -144,33 +154,44 @@ export interface HudSnapshot {
   startCoords: string;
   speedKmh: number;
   rpmRatio: number; // 0..1
-  gear: string; // 'N' | 'R' | '1' | '2' | '3' | '4' | '4L'
+  rpmValue: number; // 800..6200
+  gearValue: GearValue;
+  gearLabel: string; // 'R' | 'N' | '1'..'5'
+  transmissionMode: TransmissionMode;
   driveMode: DriveMode;
+  controlMode: ControlMode;
+  cameraMode: CameraMode;
+  quality: QualityLevel;
+  headlightsOn: boolean;
+  turnSignal: TurnSignal;
+  handbrakeOn: boolean;
+  clutchPressed: boolean;
   distanceKm: number;
   totalKm: number;
-  progress: number; // 0..1
+  progress: number;
   elapsedSec: number;
   nextCheckpointName: string;
   nextCheckpointDistKm: number;
-  bodyHealth: number; // 0..100
-  tireHealth: number; // 0..100
+  bodyHealth: number;
+  tireHealth: number;
+  fuel: number; // 0..100
+  engineTemp: number; // 70..125°C
+  overheating: boolean;
+  outOfFuel: boolean;
   surface: RoadSurface;
-  cameraMode: CameraMode;
-  quality: QualityLevel;
   muted: boolean;
   slopeDeg: number;
-  suspensionBounce: number; // 0..1
+  steerVisual: number; // -1..1 لدوران المقود
   alertText: string;
   alertKind: 'warning' | 'info' | 'checkpoint' | 'danger' | '';
   alertSeq: number;
   impactSeq: number;
   playerMapPos: MinimapPoint;
+  trafficMapDots: MinimapTrafficDot[];
   collisionsCount: number;
   bestTimeSec: number | null;
   vehicleId: VehicleId;
-}
-
-export interface MinimapData {
-  points: MinimapPoint[];
-  checkpoints: Array<{name: string; x: number; y: number; t: number}>;
+  fuelLabel: 'بنزين' | 'ديزل';
+  /** زاوية الكفرات الأمامية للرسام */
+  breakdownReason: string;
 }

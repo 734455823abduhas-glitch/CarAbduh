@@ -5,20 +5,26 @@
 
 /**
  * محاكاة طرق اليمن — رحلة القبيطة والفرعيات
- * المكون الرئيسي يربط حاوية WebGL المعزولة بالواجهات العربية (RTL).
+ * المكون الرئيسي يربط حاوية WebGL المعزولة بالواجهات العربية (RTL)
+ * وتنبيه الوضع الأفقي (Landscape Mode) للهواتف الذكية.
  */
 
+import {RotateCw} from 'lucide-react';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {DrivingHud} from './components/DrivingHud';
 import {TitleOverlay} from './components/TitleOverlay';
 import {YemenDriveEngine} from './game/GameEngine';
 import {ROUTE_SPECS} from './game/routes';
 import type {
+  ControlMode,
   ControlState,
+  GearValue,
   HudSnapshot,
   MinimapData,
   QualityLevel,
   RouteId,
+  TransmissionMode,
+  TurnSignal,
   VehicleId,
 } from './game/types';
 
@@ -29,8 +35,18 @@ const INITIAL_HUD: HudSnapshot = {
   startCoords: ROUTE_SPECS.qabaytah.startCoords,
   speedKmh: 0,
   rpmRatio: 0.14,
-  gear: 'N',
+  rpmValue: 850,
+  gearValue: 1,
+  gearLabel: '1',
+  transmissionMode: 'manual',
   driveMode: '2H',
+  controlMode: 'wheel',
+  cameraMode: 'chase',
+  quality: 'medium',
+  headlightsOn: true,
+  turnSignal: 'off',
+  handbrakeOn: false,
+  clutchPressed: false,
   distanceKm: 0,
   totalKm: ROUTE_SPECS.qabaytah.displayDistanceKm,
   progress: 0,
@@ -39,20 +55,25 @@ const INITIAL_HUD: HudSnapshot = {
   nextCheckpointDistKm: ROUTE_SPECS.qabaytah.checkpoints[0].t * ROUTE_SPECS.qabaytah.displayDistanceKm,
   bodyHealth: 100,
   tireHealth: 100,
+  fuel: 100,
+  engineTemp: 82,
+  overheating: false,
+  outOfFuel: false,
   surface: 'worn_asphalt',
-  cameraMode: 'chase',
-  quality: 'medium',
   muted: false,
   slopeDeg: 0,
-  suspensionBounce: 0,
+  steerVisual: 0,
   alertText: '',
   alertKind: '',
   alertSeq: 0,
   impactSeq: 0,
   playerMapPos: {x: 50, y: 80},
+  trafficMapDots: [],
   collisionsCount: 0,
   bestTimeSec: null,
-  vehicleId: 'hilux_double',
+  vehicleId: 'shas',
+  fuelLabel: 'بنزين',
+  breakdownReason: '',
 };
 
 function formatTime(sec: number): string {
@@ -68,6 +89,7 @@ export default function App() {
 
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [minimap, setMinimap] = useState<MinimapData | null>(null);
+  const [dismissRotate, setDismissRotate] = useState(false);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -86,53 +108,29 @@ export default function App() {
     };
   }, []);
 
-  const handleSelectVehicle = useCallback((id: VehicleId) => {
-    engineRef.current?.selectVehicle(id);
-  }, []);
-
-  const handleSelectRoute = useCallback((id: RouteId) => {
-    engineRef.current?.selectRoute(id);
-  }, []);
-
-  const handleSetQuality = useCallback((q: QualityLevel) => {
-    engineRef.current?.setQuality(q);
-  }, []);
-
-  const handleToggleMute = useCallback(() => {
-    engineRef.current?.toggleMute();
-  }, []);
-
-  const handleStart = useCallback(() => {
-    engineRef.current?.startGame();
-  }, []);
-
-  const handleTouchControl = useCallback((partial: Partial<ControlState>) => {
-    engineRef.current?.setTouchControl(partial);
-  }, []);
-
-  const handleCycleDriveMode = useCallback(() => {
-    engineRef.current?.cycleDriveMode();
-  }, []);
-
-  const handleCycleCamera = useCallback(() => {
-    engineRef.current?.cycleCamera();
-  }, []);
-
-  const handleTogglePause = useCallback(() => {
-    engineRef.current?.togglePause();
-  }, []);
-
-  const handleRecenter = useCallback(() => {
-    engineRef.current?.recenterVehicle();
-  }, []);
-
-  const handleReturnToGarage = useCallback(() => {
-    engineRef.current?.returnToGarage();
-  }, []);
+  const handleSelectVehicle = useCallback((id: VehicleId) => engineRef.current?.selectVehicle(id), []);
+  const handleSelectRoute = useCallback((id: RouteId) => engineRef.current?.selectRoute(id), []);
+  const handleSetQuality = useCallback((q: QualityLevel) => engineRef.current?.setQuality(q), []);
+  const handleSetControlMode = useCallback((m: ControlMode) => engineRef.current?.setControlMode(m), []);
+  const handleSetTransmissionMode = useCallback((m: TransmissionMode) => engineRef.current?.setTransmissionMode(m), []);
+  const handleCalibrateTilt = useCallback(() => engineRef.current?.calibrateTilt(), []);
+  const handleToggleMute = useCallback(() => engineRef.current?.toggleMute(), []);
+  const handleStart = useCallback(() => engineRef.current?.startGame(), []);
+  const handleTouchControl = useCallback((partial: Partial<ControlState>) => engineRef.current?.setTouchControl(partial), []);
+  const handleCycleDriveMode = useCallback(() => engineRef.current?.cycleDriveMode(), []);
+  const handleCycleCamera = useCallback(() => engineRef.current?.cycleCamera(), []);
+  const handleShiftGear = useCallback((g: GearValue) => engineRef.current?.shiftGear(g), []);
+  const handleShiftUp = useCallback(() => engineRef.current?.shiftUp(), []);
+  const handleShiftDown = useCallback(() => engineRef.current?.shiftDown(), []);
+  const handleToggleHeadlights = useCallback(() => engineRef.current?.toggleHeadlights(), []);
+  const handleSetTurnSignal = useCallback((sig: TurnSignal) => engineRef.current?.setTurnSignal(sig), []);
+  const handleTogglePause = useCallback(() => engineRef.current?.togglePause(), []);
+  const handleRecenter = useCallback(() => engineRef.current?.recenterVehicle(), []);
+  const handleReturnToGarage = useCallback(() => engineRef.current?.returnToGarage(), []);
 
   return (
     <main className="relative w-full h-full overflow-hidden bg-[#1b1510]">
-      {/* حاوية WebGL معزولة تماماً عن تحديثات React */}
+      {/* حاوية WebGL معزولة */}
       <div ref={mountRef} className="absolute inset-0 w-full h-full" />
 
       {/* شاشة البداية واختيار السيارة */}
@@ -143,12 +141,14 @@ export default function App() {
           onSelectVehicle={handleSelectVehicle}
           onSelectRoute={handleSelectRoute}
           onSetQuality={handleSetQuality}
+          onSetControlMode={handleSetControlMode}
+          onSetTransmissionMode={handleSetTransmissionMode}
           onToggleMute={handleToggleMute}
           onStart={handleStart}
         />
       )}
 
-      {/* واجهة القيادة أثناء اللعب */}
+      {/* واجهة القيادة */}
       {hud.phase === 'playing' && (
         <DrivingHud
           hud={hud}
@@ -156,10 +156,39 @@ export default function App() {
           onTouchControl={handleTouchControl}
           onCycleDriveMode={handleCycleDriveMode}
           onCycleCamera={handleCycleCamera}
+          onShiftGear={handleShiftGear}
+          onShiftUp={handleShiftUp}
+          onShiftDown={handleShiftDown}
+          onToggleHeadlights={handleToggleHeadlights}
+          onSetTurnSignal={handleSetTurnSignal}
+          onSetControlMode={handleSetControlMode}
+          onSetTransmissionMode={handleSetTransmissionMode}
+          onSetQuality={handleSetQuality}
+          onCalibrateTilt={handleCalibrateTilt}
           onTogglePause={handleTogglePause}
           onToggleMute={handleToggleMute}
           onRecenter={handleRecenter}
         />
+      )}
+
+      {/* نافذة طلب الوضع الأفقي للهواتف العمودية */}
+      {!dismissRotate && (
+        <div className="portrait-warning hidden fixed inset-0 z-50 bg-[#18120d]/95 items-center justify-center p-6 text-center">
+          <div className="hud-surface-strong rounded-2xl p-6 max-w-xs w-full space-y-4">
+            <RotateCw className="w-12 h-12 mx-auto text-[#e3a740]" />
+            <h2 className="text-lg font-extrabold text-[#faf0de]">يرجى تدوير الهاتف</h2>
+            <p className="text-xs text-[#d4c2a6] leading-relaxed">
+              لأفضل تجربة قيادة ورؤية أوضح للطريق وأزرار التحكم، يُرجى استخدام الوضع الأفقي (Landscape).
+            </p>
+            <button
+              type="button"
+              onClick={() => setDismissRotate(true)}
+              className="w-full py-2 rounded-xl bg-white/10 text-[#efe3cd] text-xs font-bold"
+            >
+              المتابعة على أي حال
+            </button>
+          </div>
+        </div>
       )}
 
       {/* نافذة الإيقاف المؤقت */}
@@ -170,25 +199,19 @@ export default function App() {
             <p className="text-xs text-[#cbb89b] font-mono tabular-nums">
               {hud.routeName} · {hud.distanceKm.toFixed(2)} / {hud.totalKm.toFixed(2)} كم
             </p>
-            <div className="flex items-center justify-center gap-1.5 rounded-lg bg-black/30 p-1">
-              <button
-                type="button"
-                onClick={() => handleSetQuality('low')}
-                className={`flex-1 py-1.5 text-xs font-bold rounded-md ${
-                  hud.quality === 'low' ? 'bg-[#e3a740] text-[#1a130c]' : 'text-[#d8c7af]'
-                }`}
-              >
-                جودة منخفضة
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSetQuality('medium')}
-                className={`flex-1 py-1.5 text-xs font-bold rounded-md ${
-                  hud.quality === 'medium' ? 'bg-[#e3a740] text-[#1a130c]' : 'text-[#d8c7af]'
-                }`}
-              >
-                جودة متوسطة
-              </button>
+            <div className="grid grid-cols-3 gap-1 rounded-lg bg-black/30 p-1">
+              {(['low', 'medium', 'high'] as QualityLevel[]).map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => handleSetQuality(q)}
+                  className={`py-1.5 text-xs font-bold rounded-md ${
+                    hud.quality === q ? 'bg-[#e3a740] text-[#1a130c]' : 'text-[#d8c7af]'
+                  }`}
+                >
+                  {q === 'low' ? 'منخفضة' : q === 'medium' ? 'متوسطة' : 'عالية'}
+                </button>
+              ))}
             </div>
             <div className="flex flex-col gap-2">
               <button
@@ -210,14 +233,14 @@ export default function App() {
                 onClick={handleReturnToGarage}
                 className="w-full py-2 rounded-xl bg-white/5 hover:bg-white/12 text-[#d4c2a6] font-semibold text-sm cursor-pointer"
               >
-                اختيار سيارة أو مسار آخر
+                تغيير السيارة أو المسار
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* نافذة إتمام الرحلة */}
+      {/* نافذة الفوز وإتمام الرحلة */}
       {hud.phase === 'victory' && (
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/55 p-4">
           <div className="hud-surface-strong rounded-2xl p-6 max-w-md w-full text-center space-y-4">
@@ -227,21 +250,15 @@ export default function App() {
             </p>
             <div className="grid grid-cols-3 gap-2 py-3 border-y border-white/10 text-center">
               <div>
-                <div className="font-mono text-lg font-bold text-[#faf0de] tabular-nums">
-                  {formatTime(hud.elapsedSec)}
-                </div>
+                <div className="font-mono text-lg font-bold text-[#faf0de] tabular-nums">{formatTime(hud.elapsedSec)}</div>
                 <div className="text-[11px] text-[#cbb89b]">الوقت</div>
               </div>
               <div>
-                <div className="font-mono text-lg font-bold text-[#56c484] tabular-nums">
-                  {hud.bodyHealth}%
-                </div>
+                <div className="font-mono text-lg font-bold text-[#56c484] tabular-nums">{hud.bodyHealth}%</div>
                 <div className="text-[11px] text-[#cbb89b]">سلامة الهيكل</div>
               </div>
               <div>
-                <div className="font-mono text-lg font-bold text-[#e8a93c] tabular-nums">
-                  {hud.collisionsCount}
-                </div>
+                <div className="font-mono text-lg font-bold text-[#e8a93c] tabular-nums">{hud.collisionsCount}</div>
                 <div className="text-[11px] text-[#cbb89b]">الاصطدامات</div>
               </div>
             </div>
@@ -274,23 +291,23 @@ export default function App() {
       {hud.phase === 'breakdown' && (
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60 p-4">
           <div className="hud-surface-strong rounded-2xl p-6 max-w-md w-full text-center space-y-4">
-            <h2 className="text-2xl font-extrabold text-[#f06e54]">تعطلت السيارة!</h2>
+            <h2 className="text-2xl font-extrabold text-[#f06e54]">توقفت السيارة!</h2>
             <p className="text-sm text-[#e6d7bf]">
-              تسببت الصدمات أو السرعة الزائدة فوق المطبات بتلف الهيكل أو الإطارات عند المسافة{' '}
+              {hud.breakdownReason || 'تعطلت السيارة بسبب الصدمات أو السرعة فوق المطبات.'} عند المسافة{' '}
               <span className="font-mono tabular-nums">{hud.distanceKm.toFixed(2)} كم</span>.
             </p>
-            <div className="grid grid-cols-2 gap-2 py-3 border-y border-white/10">
+            <div className="grid grid-cols-3 gap-2 py-3 border-y border-white/10">
               <div>
-                <div className="font-mono text-lg font-bold text-[#ff9c87] tabular-nums">
-                  {hud.bodyHealth}%
-                </div>
+                <div className="font-mono text-lg font-bold text-[#ff9c87] tabular-nums">{hud.bodyHealth}%</div>
                 <div className="text-[11px] text-[#cbb89b]">الهيكل</div>
               </div>
               <div>
-                <div className="font-mono text-lg font-bold text-[#ff9c87] tabular-nums">
-                  {hud.tireHealth}%
-                </div>
+                <div className="font-mono text-lg font-bold text-[#ff9c87] tabular-nums">{hud.tireHealth}%</div>
                 <div className="text-[11px] text-[#cbb89b]">الإطارات</div>
+              </div>
+              <div>
+                <div className="font-mono text-lg font-bold text-[#ff9c87] tabular-nums">{hud.fuel}%</div>
+                <div className="text-[11px] text-[#cbb89b]">{hud.fuelLabel}</div>
               </div>
             </div>
             <div className="flex flex-col sm:flex-row gap-2">

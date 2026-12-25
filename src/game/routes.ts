@@ -1,10 +1,7 @@
 /**
- * تعريف المسارات الجبلية اليمنية:
- * 1) رحلة القبيطة الجبلية (9.20 كم) — إحداثيات انطلاق 13.274190, 44.407072
- * 2) طريق الفرعيات الجبلي (7.40 كم) — طريق فرعي أكثر وعورة وتراباً
- *
- * ملاحظة: نستخدم منحنى CatmullRomCurve3 لتوليد مسار جبلي متعرج بمنعطفات شعرية
- * وصعود متدرج، مع تحويل المسافة المقطوعة لنفس المقياس الواقعي المعروض للاعب.
+ * المسارات الجبلية اليمنية:
+ * 1) رحلة القبيطة الجبلية (9.20 كم) — مع محطات تزويد وقود وتبريد
+ * 2) طريق الفرعيات الجبلي (7.40 كم) — طريق فرعي وعر وممتع
  */
 
 import * as THREE from 'three';
@@ -18,27 +15,26 @@ export const ROUTE_SPECS: Record<RouteId, RouteSpec> = {
     description: 'مسار جبلي يبدأ بأسفلت متهالك عبر وادي حدابة ثم يصعد بمنعطفات شعرية ومقاطع ترابية حتى القمّة.',
     displayDistanceKm: 9.2,
     startCoords: '13.274190, 44.407072',
-    worldLengthHint: 1450,
-    roadWidth: 8.6,
+    roadWidth: 8.8,
     controlPoints: [
       [0, 0, 0],
-      [0, 0.8, -95],
-      [34, 4.5, -185],
-      [88, 10.2, -260],
-      [130, 16.5, -340],
-      [112, 22.8, -425],
-      [42, 28.5, -460],
-      [-28, 34.0, -495],
-      [-74, 40.2, -575],
-      [-40, 47.0, -660],
-      [48, 54.0, -720],
-      [126, 61.5, -785],
-      [165, 68.0, -875],
-      [105, 73.5, -945],
-      [12, 79.0, -985],
-      [-65, 84.5, -1045],
-      [-82, 89.5, -1135],
-      [-24, 93.0, -1220],
+      [0, 1.0, -95],
+      [36, 4.8, -185],
+      [90, 10.6, -260],
+      [132, 17.2, -340],
+      [112, 23.6, -425],
+      [42, 29.2, -460],
+      [-28, 35.0, -495],
+      [-76, 41.2, -575],
+      [-40, 48.0, -660],
+      [50, 55.2, -720],
+      [128, 62.5, -785],
+      [168, 69.2, -875],
+      [105, 74.8, -945],
+      [12, 80.5, -985],
+      [-65, 86.0, -1045],
+      [-82, 91.2, -1135],
+      [-24, 95.0, -1220],
     ],
     surfaceSegments: [
       {from: 0.0, to: 0.24, surface: 'worn_asphalt'},
@@ -49,9 +45,9 @@ export const ROUTE_SPECS: Record<RouteId, RouteSpec> = {
     ],
     checkpoints: [
       {id: 'cp1', name: 'وادي حدابة', t: 0.19, hint: 'بداية الصعود الجبلي — انتبه للمطبات'},
-      {id: 'cp2', name: 'سوق الخميس', t: 0.39, hint: 'حركة مرور محلية ومنعطف حاد'},
+      {id: 'cp2', name: 'سوق الخميس', t: 0.39, hint: 'محطة تزويد وقود وتبريد المحرك', hasFuel: true},
       {id: 'cp3', name: 'منعطف النقيل', t: 0.59, hint: 'ينصح بتشغيل الدفع الرباعي 4H'},
-      {id: 'cp4', name: 'جبل الكحل', t: 0.79, hint: 'مقطع ترابي وعر وحفريات واضحة'},
+      {id: 'cp4', name: 'جبل الكحل', t: 0.79, hint: 'نقطة وقود وتبريد قبل المقطع الأخير', hasFuel: true},
       {id: 'cp5', name: 'قمة القبيطة', t: 0.99, hint: 'وصلت إلى نهاية الرحلة بنجاح!'},
     ],
     hazards: [
@@ -63,8 +59,8 @@ export const ROUTE_SPECS: Record<RouteId, RouteSpec> = {
       {id: 'h6', type: 'steep', t: 0.52, lateralOffset: 0, length: 20, width: 8.6, height: 0, warning: 'طلعة حادة — جرب 4H أو 4L'},
       {id: 'h7', type: 'pothole', t: 0.58, lateralOffset: -1.6, length: 3.6, width: 2.8, height: -0.24, warning: 'حفريات متتالية في المسار'},
       {id: 'h8', type: 'bump', t: 0.66, lateralOffset: 0, length: 2.5, width: 8.0, height: 0.35, warning: 'مطب ترابي واضح أمامك'},
-      {id: 'h9', type: 'hairpin', t: 0.72, lateralOffset: 0, length: 16, width: 8.6, height: 0, warning: 'منعطف جبلي ضيق — خفف السرعة'},
-      {id: 'h10', type: 'washout', t: 0.81, lateralOffset: 1.2, length: 7.0, width: 4.4, height: 0.26, warning: 'طريق وعر — استخدم الدبل الثقيل'},
+      {id: 'h9', type: 'hairpin', t: 0.72, lateralOffset: 0, length: 16, width: 8.6, height: 0, warning: 'منعطف جبلي ضيق — استعمل البوري'},
+      {id: 'h10', type: 'washout', t: 0.81, lateralOffset: 1.2, length: 7.0, width: 4.4, height: 0.26, warning: 'طريق وعر — استخدم الدبل الثقيل 4L'},
       {id: 'h11', type: 'bump', t: 0.89, lateralOffset: 0, length: 2.2, width: 7.6, height: 0.33, warning: 'مطب أخير قبل القمّة'},
       {id: 'h12', type: 'pothole', t: 0.94, lateralOffset: 1.4, length: 3.2, width: 2.6, height: -0.2, warning: 'انتبه لحفرة قرب خط النهاية'},
     ],
@@ -84,8 +80,7 @@ export const ROUTE_SPECS: Record<RouteId, RouteSpec> = {
     description: 'طريق فرعي ضيق ووعر بين الشعاب والحجارة، يحتاج عزم 4L وقيادة متزنة فوق الطعجات والمطبات.',
     displayDistanceKm: 7.4,
     startCoords: '13.289410, 44.418205',
-    worldLengthHint: 1220,
-    roadWidth: 7.8,
+    roadWidth: 8.0,
     controlPoints: [
       [0, 0, 0],
       [18, 2.5, -80],
@@ -112,7 +107,7 @@ export const ROUTE_SPECS: Record<RouteId, RouteSpec> = {
     ],
     checkpoints: [
       {id: 'fp1', name: 'مدخل الفرعيات', t: 0.2, hint: 'بداية المسار الفرعي الترابي'},
-      {id: 'fp2', name: 'شعب الحجارة', t: 0.44, hint: 'طريق ضيق وطعجات حجرية'},
+      {id: 'fp2', name: 'شعب الحجارة', t: 0.44, hint: 'محطة تزويد وقود وتبريد', hasFuel: true},
       {id: 'fp3', name: 'وادي الرمل', t: 0.68, hint: 'تماسك أقل — شغّل 4H أو 4L'},
       {id: 'fp4', name: 'القرية العليا', t: 0.99, hint: 'أحسنت! وصلت إلى القرية العليا'},
     ],
@@ -144,20 +139,25 @@ export interface RoadSample {
   tangent: THREE.Vector3;
   right: THREE.Vector3;
   t: number;
-  slope: number; // sin(angle) صعود موجب / نزول سالب
+  slope: number;
   surface: RoadSurface;
 }
 
-/**
- * كلاس مساعد لإدارة المنحنى الهندسي للطريق واستعلامات الارتفاع والمطبات بكفاءة عالية
- */
 export class RoutePath {
   public readonly spec: RouteSpec;
   public readonly curve: THREE.CatmullRomCurve3;
   public readonly totalLength: number;
-  public readonly sampleCount = 420;
+  public readonly sampleCount = 440;
   public readonly samples: RoadSample[] = [];
   public readonly minimap: MinimapData;
+
+  private minX = 0;
+  private maxX = 1;
+  private minZ = 0;
+  private maxZ = 1;
+  private mapScale = 1;
+  private mapOffsetX = 0;
+  private mapOffsetY = 0;
 
   constructor(spec: RouteSpec) {
     this.spec = spec;
@@ -171,12 +171,40 @@ export class RoutePath {
       const position = this.curve.getPointAt(t);
       const tangent = this.curve.getTangentAt(t).normalize();
       const right = new THREE.Vector3().crossVectors(tangent, up).normalize();
-      const slope = tangent.y;
-      const surface = this.getSurfaceAt(t);
-      this.samples.push({position, tangent, right, t, slope, surface});
+      this.samples.push({position, tangent, right, t, slope: tangent.y, surface: this.getSurfaceAt(t)});
     }
 
+    this.computeProjectionBounds();
     this.minimap = this.buildMinimapData();
+  }
+
+  private computeProjectionBounds(): void {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const s of this.samples) {
+      if (s.position.x < minX) minX = s.position.x;
+      if (s.position.x > maxX) maxX = s.position.x;
+      if (s.position.z < minZ) minZ = s.position.z;
+      if (s.position.z > maxZ) maxZ = s.position.z;
+    }
+    this.minX = minX;
+    this.maxX = maxX;
+    this.minZ = minZ;
+    this.maxZ = maxZ;
+    const span = Math.max(maxX - minX, maxZ - minZ, 1);
+    const pad = 10;
+    this.mapScale = (100 - pad * 2) / span;
+    this.mapOffsetX = pad + (100 - pad * 2 - (maxX - minX) * this.mapScale) / 2;
+    this.mapOffsetY = pad + (100 - pad * 2 - (maxZ - minZ) * this.mapScale) / 2;
+  }
+
+  public projectWorldToMinimap(pos: THREE.Vector3): {x: number; y: number} {
+    return {
+      x: this.mapOffsetX + (pos.x - this.minX) * this.mapScale,
+      y: this.mapOffsetY + (pos.z - this.minZ) * this.mapScale,
+    };
   }
 
   public getSurfaceAt(t: number): RoadSurface {
@@ -186,9 +214,6 @@ export class RoutePath {
     return 'gravel';
   }
 
-  /**
-   * أخذ عينة مستوفاة من الطريق عند قيمة t (0..1) بدون تخصيص ذاكرة جديد عند تمرير target
-   */
   public sampleAt(t: number, outPos: THREE.Vector3, outTan: THREE.Vector3, outRight: THREE.Vector3): number {
     const clamped = Math.max(0, Math.min(1, t));
     const f = clamped * this.sampleCount;
@@ -204,25 +229,21 @@ export class RoutePath {
     return THREE.MathUtils.lerp(s0.slope, s1.slope, alpha);
   }
 
-  /**
-   * حساب ارتفاع المطب / الحفرة / خشونة الطريق عند إحداثي (s, lateral)
-   */
   public getHazardOffsetAt(
     sMeters: number,
     lateralOffset: number,
   ): {dy: number; activeHazard: RoadHazard | null; roughness: number} {
     const t = Math.max(0, Math.min(1, sMeters / this.totalLength));
     const surface = this.getSurfaceAt(t);
-    let roughness = surface === 'asphalt' ? 0.015 : surface === 'worn_asphalt' ? 0.035 : surface === 'gravel' ? 0.065 : 0.085;
+    let roughness = surface === 'asphalt' ? 0.015 : surface === 'worn_asphalt' ? 0.036 : surface === 'gravel' ? 0.068 : 0.088;
     let dy = 0;
     let activeHazard: RoadHazard | null = null;
 
-    // تموّجات طبيعية صغيرة للأسفلت المتهالك والتراب
     if (surface !== 'asphalt') {
       const wave =
         Math.sin(sMeters * 0.48 + lateralOffset * 0.7) * 0.02 +
         Math.cos(sMeters * 1.15 - lateralOffset * 1.3) * 0.012;
-      dy += wave * (surface === 'dirt' ? 1.5 : 1.0);
+      dy += wave * (surface === 'dirt' ? 1.55 : 1.0);
     }
 
     for (const h of this.spec.hazards) {
@@ -242,7 +263,7 @@ export class RoutePath {
         roughness += 0.14;
       } else {
         dy += h.height * falloff;
-        roughness += 0.08;
+        roughness += 0.085;
       }
       activeHazard = h;
     }
@@ -250,65 +271,24 @@ export class RoutePath {
     return {dy, activeHazard, roughness};
   }
 
-  /**
-   * توليد بيانات الخريطة المصغرة (SVG) مطبّعة بين 0..100
-   */
   private buildMinimapData(): MinimapData {
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minZ = Infinity;
-    let maxZ = -Infinity;
-    for (const s of this.samples) {
-      if (s.position.x < minX) minX = s.position.x;
-      if (s.position.x > maxX) maxX = s.position.x;
-      if (s.position.z < minZ) minZ = s.position.z;
-      if (s.position.z > maxZ) maxZ = s.position.z;
-    }
-    const span = Math.max(maxX - minX, maxZ - minZ, 1);
-    const pad = 10;
-    const scale = (100 - pad * 2) / span;
-    const offsetX = pad + ((100 - pad * 2) - (maxX - minX) * scale) / 2;
-    const offsetY = pad + ((100 - pad * 2) - (maxZ - minZ) * scale) / 2;
-
-    const project = (x: number, z: number) => ({
-      x: offsetX + (x - minX) * scale,
-      y: offsetY + (z - minZ) * scale,
-    });
-
     const points = [];
     for (let i = 0; i <= this.sampleCount; i += 6) {
-      const p = this.samples[i].position;
-      points.push(project(p.x, p.z));
+      points.push(this.projectWorldToMinimap(this.samples[i].position));
     }
 
     const checkpoints = this.spec.checkpoints.map((cp) => {
       const p = this.curve.getPointAt(cp.t);
-      const pr = project(p.x, p.z);
-      return {name: cp.name, x: pr.x, y: pr.y, t: cp.t};
+      const pr = this.projectWorldToMinimap(p);
+      return {name: cp.name, x: pr.x, y: pr.y, t: cp.t, hasFuel: cp.hasFuel};
     });
 
-    return {points, checkpoints};
-  }
+    const hazards = this.spec.hazards.map((h) => {
+      const p = this.curve.getPointAt(h.t);
+      const pr = this.projectWorldToMinimap(p);
+      return {x: pr.x, y: pr.y, type: h.type, t: h.t};
+    });
 
-  public projectWorldToMinimap(pos: THREE.Vector3): {x: number; y: number} {
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minZ = Infinity;
-    let maxZ = -Infinity;
-    for (const s of this.samples) {
-      if (s.position.x < minX) minX = s.position.x;
-      if (s.position.x > maxX) maxX = s.position.x;
-      if (s.position.z < minZ) minZ = s.position.z;
-      if (s.position.z > maxZ) maxZ = s.position.z;
-    }
-    const span = Math.max(maxX - minX, maxZ - minZ, 1);
-    const pad = 10;
-    const scale = (100 - pad * 2) / span;
-    const offsetX = pad + ((100 - pad * 2) - (maxX - minX) * scale) / 2;
-    const offsetY = pad + ((100 - pad * 2) - (maxZ - minZ) * scale) / 2;
-    return {
-      x: offsetX + (pos.x - minX) * scale,
-      y: offsetY + (pos.z - minZ) * scale,
-    };
+    return {points, checkpoints, hazards};
   }
 }

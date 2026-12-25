@@ -1,7 +1,7 @@
 /**
  * نظام الصوتيات المولّد برمجياً عبر Web Audio API (بدون أي ملفات خارجية)
- * يشمل: صوت المحرك المرتبط بالـ RPM، البوري ثنائي النغمة، ارتطام المطبات،
- * صوت الاصطدام، ونغمة الوصول إلى نقاط التفتيش.
+ * يشمل: صوت المحرك المرتبط بالـ RPM، صوت تعشيق القير، صوت البوري،
+ * صوت احتكاك الإطارات والفرامل، تكتكة الإشارة، والارتطام/الاصطدام.
  */
 
 export class ProceduralAudio {
@@ -14,6 +14,8 @@ export class ProceduralAudio {
   private hornOsc1: OscillatorNode | null = null;
   private hornOsc2: OscillatorNode | null = null;
   private hornGain: GainNode | null = null;
+  private skidGain: GainNode | null = null;
+  private skidFilter: BiquadFilterNode | null = null;
   private muted = false;
   private initialized = false;
   private lastBumpTime = 0;
@@ -31,67 +33,81 @@ export class ProceduralAudio {
       if (!AudioCtx) return;
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : 0.42;
+      this.masterGain.gain.value = this.muted ? 0 : 0.44;
       this.masterGain.connect(this.ctx.destination);
 
-      // مولّد صوت المحرك
+      // محرك شاص/هايلوكس
       this.engineFilter = this.ctx.createBiquadFilter();
       this.engineFilter.type = 'lowpass';
-      this.engineFilter.frequency.value = 260;
+      this.engineFilter.frequency.value = 280;
 
       this.engineGain = this.ctx.createGain();
-      this.engineGain.gain.value = 0.0;
+      this.engineGain.gain.value = 0;
 
       this.engineOsc1 = this.ctx.createOscillator();
       this.engineOsc1.type = 'sawtooth';
-      this.engineOsc1.frequency.value = 54;
+      this.engineOsc1.frequency.value = 50;
 
       this.engineOsc2 = this.ctx.createOscillator();
       this.engineOsc2.type = 'triangle';
-      this.engineOsc2.frequency.value = 27;
+      this.engineOsc2.frequency.value = 25;
 
       this.engineOsc1.connect(this.engineFilter);
       this.engineOsc2.connect(this.engineFilter);
       this.engineFilter.connect(this.engineGain);
       this.engineGain.connect(this.masterGain);
-
       this.engineOsc1.start();
       this.engineOsc2.start();
 
-      // مولّد صوت البوري مزدوج النغمة
+      // بوري مزدوج النغمة
       this.hornGain = this.ctx.createGain();
       this.hornGain.gain.value = 0;
       const hornFilter = this.ctx.createBiquadFilter();
       hornFilter.type = 'bandpass';
       hornFilter.frequency.value = 820;
       hornFilter.Q.value = 1.6;
-
       this.hornOsc1 = this.ctx.createOscillator();
       this.hornOsc1.type = 'sawtooth';
       this.hornOsc1.frequency.value = 392;
-
       this.hornOsc2 = this.ctx.createOscillator();
       this.hornOsc2.type = 'sawtooth';
       this.hornOsc2.frequency.value = 494;
-
       this.hornOsc1.connect(hornFilter);
       this.hornOsc2.connect(hornFilter);
       hornFilter.connect(this.hornGain);
       this.hornGain.connect(this.masterGain);
-
       this.hornOsc1.start();
       this.hornOsc2.start();
 
+      // صوت احتكاك الإطارات والفرامل / التفحيط (مستمر بضوضاء مفلترة)
+      const bufLen = this.ctx.sampleRate * 2;
+      const noiseBuf = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      for (let i = 0; i < bufLen; i++) data[i] = Math.random() * 2 - 1;
+      const skidSource = this.ctx.createBufferSource();
+      skidSource.buffer = noiseBuf;
+      skidSource.loop = true;
+      this.skidFilter = this.ctx.createBiquadFilter();
+      this.skidFilter.type = 'bandpass';
+      this.skidFilter.frequency.value = 1350;
+      this.skidFilter.Q.value = 3.2;
+      this.skidGain = this.ctx.createGain();
+      this.skidGain.gain.value = 0;
+      skidSource.connect(this.skidFilter);
+      this.skidFilter.connect(this.skidGain);
+      this.skidGain.connect(this.masterGain);
+      skidSource.start();
+
       this.initialized = true;
     } catch {
-      // في حال حجب الصوت في المتصفح نستمر بدون تعطل
+      // المتصفح منع الصوت
     }
   }
 
   public setMuted(mute: boolean): void {
     this.muted = mute;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(mute ? 0 : 0.42, this.ctx.currentTime, 0.04);
+      this.masterGain.gain.setTargetAtTime(mute ? 0 : 0.44, this.ctx.currentTime, 0.04);
     }
   }
 
@@ -99,43 +115,70 @@ export class ProceduralAudio {
     return this.muted;
   }
 
-  /**
-   * تحديث نغمة المحرك حسب الـ RPM والضغط على البنزين
-   */
-  public updateEngine(
-    rpmRatio: number,
-    throttle: number,
-    pitchBase: number,
-    active: boolean,
-  ): void {
+  public updateEngine(rpmRatio: number, throttle: number, pitchBase: number, active: boolean): void {
     if (!this.initialized || !this.ctx || !this.engineOsc1 || !this.engineOsc2 || !this.engineGain || !this.engineFilter) {
       return;
     }
     const now = this.ctx.currentTime;
     if (!active) {
       this.engineGain.gain.setTargetAtTime(0, now, 0.08);
+      if (this.skidGain) this.skidGain.gain.setTargetAtTime(0, now, 0.06);
       return;
     }
-
-    const freq = (46 + rpmRatio * 112 + throttle * 16) * pitchBase;
-    this.engineOsc1.frequency.setTargetAtTime(freq, now, 0.05);
-    this.engineOsc2.frequency.setTargetAtTime(freq * 0.5, now, 0.05);
-    this.engineFilter.frequency.setTargetAtTime(190 + rpmRatio * 480 + throttle * 210, now, 0.06);
-    const vol = 0.09 + throttle * 0.075 + rpmRatio * 0.055;
-    this.engineGain.gain.setTargetAtTime(vol, now, 0.06);
+    const freq = (42 + rpmRatio * 138 + throttle * 16) * pitchBase;
+    this.engineOsc1.frequency.setTargetAtTime(freq, now, 0.045);
+    this.engineOsc2.frequency.setTargetAtTime(freq * 0.5, now, 0.045);
+    this.engineFilter.frequency.setTargetAtTime(175 + rpmRatio * 620 + throttle * 220, now, 0.05);
+    const vol = 0.085 + throttle * 0.085 + rpmRatio * 0.06;
+    this.engineGain.gain.setTargetAtTime(vol, now, 0.05);
   }
 
-  /**
-   * تشغيل أو إيقاف البوري
-   */
+  public updateSkid(intensity: number, isDirt: boolean): void {
+    if (!this.initialized || !this.ctx || !this.skidGain || !this.skidFilter) return;
+    const now = this.ctx.currentTime;
+    this.skidFilter.frequency.setTargetAtTime(isDirt ? 520 : 1480, now, 0.05);
+    this.skidFilter.Q.setTargetAtTime(isDirt ? 1.0 : 4.2, now, 0.05);
+    this.skidGain.gain.setTargetAtTime(Math.min(0.22, intensity * 0.22), now, 0.04);
+  }
+
+  /** صوت تعشيق القير العادي */
+  public playGearShift(): void {
+    if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(75, now + 0.075);
+    gain.gain.setValueAtTime(0.26, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.1);
+  }
+
+  /** صوت تكتكة الغماز */
+  public playSignalTick(on: boolean): void {
+    if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(on ? 920 : 680, now);
+    gain.gain.setValueAtTime(0.045, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.032);
+  }
+
   public setHorn(on: boolean): void {
     if (!this.initialized || !this.ctx || !this.hornGain) return;
     this.hornGain.gain.setTargetAtTime(on ? 0.34 : 0.0, this.ctx.currentTime, 0.02);
   }
 
-  /**
-   * صوت ارتطام خفيف عند عبور مطب أو حفرة أو طريق حصوي
-   */
   public playBump(intensity = 0.5): void {
     if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -146,53 +189,43 @@ export class ProceduralAudio {
     const gain = this.ctx.createGain();
     osc.type = 'triangle';
     const clamped = Math.max(0.15, Math.min(1, intensity));
-    osc.frequency.setValueAtTime(92 + clamped * 36, now);
-    osc.frequency.exponentialRampToValueAtTime(34, now + 0.13);
-
-    gain.gain.setValueAtTime(clamped * 0.36, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-
+    osc.frequency.setValueAtTime(92 + clamped * 38, now);
+    osc.frequency.exponentialRampToValueAtTime(34, now + 0.14);
+    gain.gain.setValueAtTime(clamped * 0.38, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
     osc.connect(gain);
     gain.connect(this.masterGain);
     osc.start(now);
-    osc.stop(now + 0.17);
+    osc.stop(now + 0.18);
   }
 
-  /**
-   * صوت اصطدام قوي بصخرة أو سيارة أخرى
-   */
   public playCrash(intensity = 0.8): void {
     if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
     const now = this.ctx.currentTime;
     const clamped = Math.max(0.2, Math.min(1, intensity));
-
-    // ضربة منخفضة التردد
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(110, now);
+    osc.frequency.setValueAtTime(115, now);
     osc.frequency.exponentialRampToValueAtTime(28, now + 0.25);
-    gain.gain.setValueAtTime(clamped * 0.45, now);
+    gain.gain.setValueAtTime(clamped * 0.48, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
     osc.connect(gain);
     gain.connect(this.masterGain);
     osc.start(now);
     osc.stop(now + 0.3);
 
-    // ضوضاء احتكاك قصيرة
     const bufLen = Math.floor(this.ctx.sampleRate * 0.22);
     const buffer = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
     const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufLen; i++) {
-      data[i] = (Math.random() * 2 - 1) * (1 - i / bufLen);
-    }
+    for (let i = 0; i < bufLen; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / bufLen);
     const noise = this.ctx.createBufferSource();
     noise.buffer = buffer;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.value = 640;
     const nGain = this.ctx.createGain();
-    nGain.gain.setValueAtTime(clamped * 0.3, now);
+    nGain.gain.setValueAtTime(clamped * 0.32, now);
     nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
     noise.connect(filter);
     filter.connect(nGain);
@@ -200,9 +233,6 @@ export class ProceduralAudio {
     noise.start(now);
   }
 
-  /**
-   * نغمة قصيرة مبهجة عند تجاوز نقطة تفتيش أو الوصول للنهاية
-   */
   public playCheckpoint(victory = false): void {
     if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -215,12 +245,12 @@ export class ProceduralAudio {
       const t0 = now + idx * 0.11;
       osc.frequency.setValueAtTime(freq, t0);
       gain.gain.setValueAtTime(0.001, t0);
-      gain.gain.linearRampToValueAtTime(0.22, t0 + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.36);
+      gain.gain.linearRampToValueAtTime(0.24, t0 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.38);
       osc.connect(gain);
       gain.connect(this.masterGain);
       osc.start(t0);
-      osc.stop(t0 + 0.38);
+      osc.stop(t0 + 0.4);
     });
   }
 
