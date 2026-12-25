@@ -568,7 +568,7 @@ export function buildMountainWorld(
   group.add(bollards, bollardCaps);
 
   // 6) أكوام الحجارة والصخور موزعة طبيعياً بعيداً عن الأكتاف القابلة للقيادة
-  const rockCount = quality === 'high' ? 360 : quality === 'medium' ? 240 : 120;
+  const rockCount = quality === 'ultra' ? 440 : quality === 'high' ? 360 : quality === 'medium' ? 240 : 120;
   const rockGeo = new THREE.DodecahedronGeometry(1.0, 0);
   const rockMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 0.96, flatShading: true});
   const rocks = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
@@ -605,7 +605,7 @@ export function buildMountainWorld(
   group.add(rocks);
 
   // 7) أشجار جبلية جافة (سمر / طلح) متناثرة على السفوح والوديان
-  const treeCount = quality === 'high' ? 88 : quality === 'medium' ? 60 : 30;
+  const treeCount = quality === 'ultra' ? 112 : quality === 'high' ? 88 : quality === 'medium' ? 60 : 30;
   const trunkGeo = new THREE.CylinderGeometry(0.14, 0.24, 2.3, 6);
   const trunkMat = new THREE.MeshStandardMaterial({color: 0x56412f, roughness: 0.96});
   const crownGeo = new THREE.DodecahedronGeometry(1.6, 0);

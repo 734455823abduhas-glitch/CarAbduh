@@ -8,7 +8,7 @@ export type DriveMode = '2H' | '4H' | '4L';
 
 export type CameraMode = 'chase' | 'hood' | 'interior' | 'aerial';
 
-export type QualityLevel = 'low' | 'medium' | 'high';
+export type QualityLevel = 'low' | 'medium' | 'high' | 'ultra';
 
 export type ControlMode = 'wheel' | 'tilt' | 'buttons';
 

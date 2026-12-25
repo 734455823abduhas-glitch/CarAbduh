@@ -348,7 +348,7 @@ export function DrivingHud({
               type="button"
               onClick={onRecenter}
               className="touch-control hud-surface w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-[#efe3cd]"
-              title="إعادة للطريق (R)"
+              title="العودة إلى أقرب جزء من الطريق"
               aria-label="إعادة للطريق"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -451,8 +451,8 @@ export function DrivingHud({
 
           <div className="space-y-1">
             <span className="text-[10px] text-[#cbb89b]">جودة الرسوميات</span>
-            <div className="grid grid-cols-3 gap-1">
-              {(['low', 'medium', 'high'] as QualityLevel[]).map((q) => (
+            <div className="grid grid-cols-4 gap-1">
+              {(['low', 'medium', 'high', 'ultra'] as QualityLevel[]).map((q) => (
                 <button
                   key={q}
                   type="button"
@@ -461,7 +461,7 @@ export function DrivingHud({
                     hud.quality === q ? 'bg-[#e3a740] text-[#1a130c]' : 'bg-white/8 text-[#e2d4be]'
                   }`}
                 >
-                  {q === 'low' ? 'منخفضة' : q === 'medium' ? 'متوسطة' : 'عالية'}
+                  {q === 'low' ? 'منخفضة' : q === 'medium' ? 'متوسطة' : q === 'high' ? 'عالية' : 'فائقة'}
                 </button>
               ))}
             </div>

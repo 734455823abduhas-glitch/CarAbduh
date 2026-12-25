@@ -281,8 +281,8 @@ export default function App() {
             <p className="text-xs text-[#cbb89b] font-mono tabular-nums">
               {hud.routeName} · {hud.distanceKm.toFixed(2)} / {hud.totalKm.toFixed(2)} كم
             </p>
-            <div className="grid grid-cols-3 gap-1 rounded-lg bg-black/30 p-1">
-              {(['low', 'medium', 'high'] as QualityLevel[]).map((q) => (
+            <div className="grid grid-cols-4 gap-1 rounded-lg bg-black/30 p-1">
+              {(['low', 'medium', 'high', 'ultra'] as QualityLevel[]).map((q) => (
                 <button
                   key={q}
                   type="button"
@@ -291,7 +291,7 @@ export default function App() {
                     hud.quality === q ? 'bg-[#e3a740] text-[#1a130c]' : 'text-[#d8c7af]'
                   }`}
                 >
-                  {q === 'low' ? 'منخفضة' : q === 'medium' ? 'متوسطة' : 'عالية'}
+                  {q === 'low' ? 'منخفضة' : q === 'medium' ? 'متوسطة' : q === 'high' ? 'عالية' : 'فائقة'}
                 </button>
               ))}
             </div>

@@ -20,11 +20,15 @@ export interface LoadedGameAssets {
   dirtImg: HTMLImageElement | null;
 }
 
+const ASSET_BASE_URL = import.meta.env.BASE_URL.endsWith('/')
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+
 const ASSET_PATHS = {
-  cockpit: '/assets/cockpit.png',
-  asphalt: '/assets/asphalt.jpg',
-  rock: '/assets/rock.jpg',
-  dirt: '/assets/dirt.jpg',
+  cockpit: `${ASSET_BASE_URL}assets/cockpit.png`,
+  asphalt: `${ASSET_BASE_URL}assets/asphalt.jpg`,
+  rock: `${ASSET_BASE_URL}assets/rock.jpg`,
+  dirt: `${ASSET_BASE_URL}assets/dirt.jpg`,
 } as const;
 
 function tryLoadImage(url: string): Promise<HTMLImageElement | null> {
@@ -82,16 +86,23 @@ export async function loadGameAssets(
   ];
 
   const results: Partial<Record<keyof typeof ASSET_PATHS, HTMLImageElement | null>> = {};
+  let completed = 0;
 
-  for (let i = 0; i < steps.length; i++) {
-    const s = steps[i];
-    onProgress?.({
-      percent: Math.round((i / steps.length) * 80) + 10,
-      label: s.label,
-      ready: false,
-    });
-    results[s.key] = await tryLoadImage(ASSET_PATHS[s.key]);
-  }
+  // تحميل متوازٍ حتى لا ينتظر كل ملف اختياري مهلة الملفات المفقودة قبله.
+  const loaded = await Promise.all(
+    steps.map(async (step) => {
+      const image = await tryLoadImage(ASSET_PATHS[step.key]);
+      completed += 1;
+      onProgress?.({
+        percent: Math.round(10 + (completed / steps.length) * 80),
+        label: step.label,
+        ready: false,
+      });
+      return [step.key, image] as const;
+    }),
+  );
+
+  for (const [key, image] of loaded) results[key] = image;
 
   cachedAssets = {
     cockpitPngUrl: results.cockpit ? ASSET_PATHS.cockpit : null,

@@ -79,7 +79,7 @@ export function TitleOverlay({
             {/* أدوات الجودة والصوت */}
             <div className="flex items-center gap-1.5 shrink-0">
               <div className="flex items-center rounded-lg bg-black/35 p-0.5 border border-white/10">
-                {(['low', 'medium', 'high'] as QualityLevel[]).map((q) => (
+                {(['low', 'medium', 'high', 'ultra'] as QualityLevel[]).map((q) => (
                   <button
                     key={q}
                     type="button"
@@ -88,7 +88,7 @@ export function TitleOverlay({
                       hud.quality === q ? 'bg-[#e3a740] text-[#1a130d]' : 'text-[#d8c7af] hover:text-white'
                     }`}
                   >
-                    {q === 'low' ? 'منخفضة' : q === 'medium' ? 'متوسطة' : 'عالية'}
+                    {q === 'low' ? 'منخفضة' : q === 'medium' ? 'متوسطة' : q === 'high' ? 'عالية' : 'فائقة'}
                   </button>
                 ))}
               </div>

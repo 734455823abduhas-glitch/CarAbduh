@@ -224,6 +224,7 @@ export class YemenDriveEngine {
   private rearMirrorQuad!: THREE.Mesh;
   private leftMirrorQuad!: THREE.Mesh;
   private rightMirrorQuad!: THREE.Mesh;
+  private mirrorRenderAccumulator = 0;
   private mirrorRects: MirrorRects = {left: null, right: null, center: null};
   private cockpitMotionCb: ((motion: CockpitMotion) => void) | null = null;
   private cockpitBobX = 0;
@@ -282,6 +283,7 @@ export class YemenDriveEngine {
     this.onHudUpdate = onHudUpdate;
     this.onMinimapUpdate = onMinimapUpdate;
     this.isSoftwareGl = detectSoftwareGl();
+    this.restoreGarageSelection();
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl,
@@ -308,7 +310,7 @@ export class YemenDriveEngine {
     this.camera = new THREE.PerspectiveCamera(
       62,
       (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight),
-      0.08,
+      0.12,
       1150,
     );
 
@@ -555,9 +557,37 @@ export class YemenDriveEngine {
 
   // ---- أوامر التحكم من الواجهة ----
 
+  private restoreGarageSelection(): void {
+    try {
+      const raw = window.localStorage.getItem('yemen_drive_garage_v1');
+      if (!raw) return;
+      const saved = JSON.parse(raw) as {vehicleId?: unknown; routeId?: unknown};
+      if (typeof saved.vehicleId === 'string' && Object.prototype.hasOwnProperty.call(VEHICLE_SPECS, saved.vehicleId)) {
+        this.vehicleId = saved.vehicleId as VehicleId;
+      }
+      if (typeof saved.routeId === 'string' && Object.prototype.hasOwnProperty.call(ROUTE_SPECS, saved.routeId)) {
+        this.routeId = saved.routeId as RouteId;
+      }
+    } catch {
+      // تجاهل بيانات قديمة أو تخزين غير متاح، مع تشغيل الإعدادات الافتراضية.
+    }
+  }
+
+  private saveGarageSelection(): void {
+    try {
+      window.localStorage.setItem(
+        'yemen_drive_garage_v1',
+        JSON.stringify({vehicleId: this.vehicleId, routeId: this.routeId}),
+      );
+    } catch {
+      // اللعبة تعمل طبيعياً حتى عند تعطيل التخزين المحلي.
+    }
+  }
+
   public selectVehicle(id: VehicleId): void {
     if (this.vehicleId === id) return;
     this.vehicleId = id;
+    this.saveGarageSelection();
     this.rebuildVehicle();
     this.pushHudSnapshot(true);
   }
@@ -565,6 +595,7 @@ export class YemenDriveEngine {
   public selectRoute(id: RouteId): void {
     if (this.routeId === id) return;
     this.routeId = id;
+    this.saveGarageSelection();
     this.rebuildWorld();
     this.resetRunState();
     this.syncVehicleTransform(0, 0);
@@ -740,14 +771,19 @@ export class YemenDriveEngine {
     if (this.quality === q) return;
     this.quality = q;
     if (!this.isSoftwareGl) {
-      this.renderer.setPixelRatio(
-        q === 'low' ? 1 : q === 'medium' ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, 2.0),
-      );
+      const dpr = window.devicePixelRatio || 1;
+      const pixelRatio =
+        q === 'low' ? 1 :
+        q === 'medium' ? Math.min(dpr, 1.35) :
+        q === 'high' ? Math.min(dpr, 1.75) : Math.min(dpr, 2.0);
+      this.renderer.setPixelRatio(pixelRatio);
       this.sunLight.castShadow = q !== 'low';
-      this.sunLight.shadow.mapSize.set(q === 'high' ? 2048 : 1024, q === 'high' ? 2048 : 1024);
+      const shadowSize = q === 'low' ? 512 : q === 'medium' ? 1024 : 2048;
+      this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
       this.renderer.shadowMap.enabled = q !== 'low';
     }
-    this.scene.fog = new THREE.FogExp2(0xd8cbbd, q === 'low' ? 0.0033 : q === 'medium' ? 0.0023 : 0.0018);
+    const fogDensity = q === 'low' ? 0.0033 : q === 'medium' ? 0.0023 : q === 'high' ? 0.0018 : 0.0015;
+    this.scene.fog = new THREE.FogExp2(0xd8cbbd, fogDensity);
     this.rebuildWorld();
     this.rebuildVehicle();
     this.pushHudSnapshot(true);
@@ -915,8 +951,9 @@ export class YemenDriveEngine {
     } else if (code === 'KeyH') {
       this.audio.unlock();
       this.audio.setHorn(true);
-    } else if (code === 'KeyR') {
-      this.recenterVehicle();
+    } else if (code === 'KeyR' && this.phase === 'playing') {
+      // R is the reverse gear; road recovery remains an explicit touch button.
+      this.shiftGear(-1);
     }
   }
 
@@ -1012,7 +1049,14 @@ export class YemenDriveEngine {
 
     const useInterior = this.phase === 'playing' && this.cameraMode === 'interior';
     if (useInterior) {
-      this.renderMirrors();
+      this.mirrorRenderAccumulator += dt;
+      const mirrorFps = this.quality === 'ultra' ? 30 : this.quality === 'high' ? 20 : this.quality === 'medium' ? 12 : 8;
+      if (this.mirrorRenderAccumulator >= 1 / mirrorFps) {
+        this.mirrorRenderAccumulator = 0;
+        this.renderMirrors();
+      }
+    } else {
+      this.mirrorRenderAccumulator = 0;
     }
 
     if (this.vehicleRig) {
@@ -1314,17 +1358,6 @@ export class YemenDriveEngine {
     this.worldX += moveFwdX * moveDist;
     this.worldZ += moveFwdZ * moveDist;
     this.travelDistAccum += Math.abs(moveDist);
-
-    // وسادة ناعمة جداً عند حافة الخريطة البعيدة (218م) فقط لمنع السقوط خارج الجبال المرسومة
-    if (hit.distFromRoad > 218) {
-      const pullX = hit.closestPos.x - this.worldX;
-      const pullZ = hit.closestPos.z - this.worldZ;
-      const pullLen = Math.hypot(pullX, pullZ) || 1;
-      const overshoot = hit.distFromRoad - 218;
-      this.worldX += (pullX / pullLen) * overshoot;
-      this.worldZ += (pullZ / pullLen) * overshoot;
-      this.speedMs *= 0.85;
-    }
 
     // تحديث الارتفاع الفعلي من التضاريس
     const postHit = this.route.sampleWorldTerrainAt(this.worldX, this.worldZ, this.nearestSampleIdx, _hitCenter);
@@ -1753,7 +1786,7 @@ export class YemenDriveEngine {
     }
 
     const speedRatio = Math.min(1, Math.abs(this.speedMs) / 36);
-    const baseFov = this.cameraMode === 'interior' ? 72 : this.cameraMode === 'hood' ? 68 : this.cameraMode === 'aerial' ? 56 : 60;
+    const baseFov = this.cameraMode === 'interior' ? 66 : this.cameraMode === 'hood' ? 68 : this.cameraMode === 'aerial' ? 56 : 60;
     this.camera.fov = THREE.MathUtils.damp(this.camera.fov, baseFov + speedRatio * 9, 5, dt);
     this.camera.updateProjectionMatrix();
     this.camera.lookAt(_camLook);
