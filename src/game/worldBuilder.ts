@@ -151,11 +151,11 @@ function buildTerrainRibbon(
   const uvs = new Float32Array(rows * cols * 2);
   const indices: number[] = [];
 
-  const colorLow = new THREE.Color(0x9a754f);
-  const colorMid = new THREE.Color(0xb58a5d);
-  const colorHigh = new THREE.Color(0x735b46);
-  const colorPeak = new THREE.Color(0x5d4c3e);
-  const colorValley = new THREE.Color(0x63503d);
+  const colorLow = new THREE.Color(0x8e7c66);
+  const colorMid = new THREE.Color(0x7c746b);
+  const colorHigh = new THREE.Color(0x686561);
+  const colorPeak = new THREE.Color(0x575552);
+  const colorValley = new THREE.Color(0x61574c);
   const tempCol = new THREE.Color();
 
   for (let i = 0; i < rows; i++) {
@@ -179,11 +179,13 @@ function buildTerrainRibbon(
       else if (dy < -8) tempCol.copy(colorValley);
       else tempCol.copy(colorLow);
 
-      // تدرج طبقي أفقي للصخور
-      const strata = Math.sin((sample.position.y + dy) * 0.35) * 0.06;
-      colors[idx] = THREE.MathUtils.clamp(tempCol.r + strata, 0.12, 1);
-      colors[idx + 1] = THREE.MathUtils.clamp(tempCol.g + strata * 0.85, 0.12, 1);
-      colors[idx + 2] = THREE.MathUtils.clamp(tempCol.b + strata * 0.7, 0.12, 1);
+      // تدرج طبقي أفقي واضح للصخور البازلتية والترابية اليمنية
+      const strata =
+        Math.sin((sample.position.y + dy) * 0.42) * 0.085 +
+        Math.cos((sample.position.y + dy) * 1.15 + x * 0.02) * 0.032;
+      colors[idx] = THREE.MathUtils.clamp(tempCol.r + strata, 0.14, 1);
+      colors[idx + 1] = THREE.MathUtils.clamp(tempCol.g + strata * 0.92, 0.14, 1);
+      colors[idx + 2] = THREE.MathUtils.clamp(tempCol.b + strata * 0.85, 0.14, 1);
 
       const uvIdx = (i * cols + j) * 2;
       uvs[uvIdx] = (j / (cols - 1)) * 5;
@@ -217,9 +219,9 @@ function buildTerrainRibbon(
   const mat = new THREE.MeshStandardMaterial({
     map: textures.terrain.map,
     bumpMap: quality === 'low' ? null : textures.terrain.bumpMap,
-    bumpScale: 0.45,
+    bumpScale: 0.55,
     vertexColors: true,
-    roughness: 0.98,
+    roughness: 0.97,
     metalness: 0.0,
     side: THREE.DoubleSide,
   });

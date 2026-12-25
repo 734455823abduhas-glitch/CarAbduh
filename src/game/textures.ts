@@ -4,6 +4,7 @@
  */
 
 import * as THREE from 'three';
+import type {LoadedGameAssets} from './assets';
 
 export interface SurfaceMaterialMaps {
   map: THREE.CanvasTexture;
@@ -59,12 +60,12 @@ function makeAsphaltSet(worn: boolean, anisotropy: number): SurfaceMaterialMaps 
   const ctxBump = cBump.getContext('2d')!;
   const ctxRough = cRough.getContext('2d')!;
 
-  // الأساس
-  ctxCol.fillStyle = worn ? '#4a433b' : '#353433';
+  // الأساس الداكن المستوحى من الأسفلت الجبلي الواقعي المتآكل
+  ctxCol.fillStyle = worn ? '#312f2e' : '#242426';
   ctxCol.fillRect(0, 0, size, size);
   ctxBump.fillStyle = '#808080';
   ctxBump.fillRect(0, 0, size, size);
-  ctxRough.fillStyle = worn ? '#e4e4e4' : '#cccccc';
+  ctxRough.fillStyle = worn ? '#e0e0e0' : '#c6c6c6';
   ctxRough.fillRect(0, 0, size, size);
 
   // حبيبات الركام والحصى الدقيق
@@ -119,36 +120,37 @@ function makeAsphaltSet(worn: boolean, anisotropy: number): SurfaceMaterialMaps 
   }
 
   // تشققات ورقع عميقة واضحة في البروز (BumpMap)
-  if (worn) {
-    ctxCol.strokeStyle = 'rgba(22, 18, 15, 0.82)';
-    ctxBump.strokeStyle = '#181818';
-    ctxCol.lineWidth = 2.6;
-    ctxBump.lineWidth = 3.2;
-    for (let i = 0; i < 22; i++) {
-      let cx = 56 + Math.random() * (size - 112);
-      let cy = Math.random() * size;
-      ctxCol.beginPath();
-      ctxBump.beginPath();
-      ctxCol.moveTo(cx, cy);
-      ctxBump.moveTo(cx, cy);
-      for (let s = 0; s < 6; s++) {
-        cx += (Math.random() - 0.5) * 48;
-        cy += (Math.random() - 0.5) * 48;
-        ctxCol.lineTo(cx, cy);
-        ctxBump.lineTo(cx, cy);
-      }
-      ctxCol.stroke();
-      ctxBump.stroke();
+  const crackCount = worn ? 28 : 10;
+  ctxCol.strokeStyle = worn ? 'rgba(14, 13, 12, 0.88)' : 'rgba(14, 14, 16, 0.56)';
+  ctxBump.strokeStyle = '#121212';
+  ctxCol.lineWidth = worn ? 2.8 : 1.7;
+  ctxBump.lineWidth = worn ? 3.5 : 2.1;
+  for (let i = 0; i < crackCount; i++) {
+    let cx = 48 + Math.random() * (size - 96);
+    let cy = Math.random() * size;
+    ctxCol.beginPath();
+    ctxBump.beginPath();
+    ctxCol.moveTo(cx, cy);
+    ctxBump.moveTo(cx, cy);
+    for (let s = 0; s < 7; s++) {
+      cx += (Math.random() - 0.5) * 52;
+      cy += (Math.random() - 0.5) * 48;
+      ctxCol.lineTo(cx, cy);
+      ctxBump.lineTo(cx, cy);
     }
+    ctxCol.stroke();
+    ctxBump.stroke();
+  }
+  if (worn) {
     // رقع أسفلت أقدم
-    for (let i = 0; i < 7; i++) {
-      const px = 70 + Math.random() * (size - 190);
+    for (let i = 0; i < 8; i++) {
+      const px = 64 + Math.random() * (size - 180);
       const py = Math.random() * (size - 90);
-      const pw = 40 + Math.random() * 80;
-      const ph = 28 + Math.random() * 52;
-      ctxCol.fillStyle = 'rgba(30, 27, 24, 0.45)';
+      const pw = 40 + Math.random() * 82;
+      const ph = 28 + Math.random() * 54;
+      ctxCol.fillStyle = 'rgba(20, 19, 18, 0.52)';
       ctxCol.fillRect(px, py, pw, ph);
-      ctxBump.fillStyle = 'rgba(165, 165, 165, 0.35)';
+      ctxBump.fillStyle = 'rgba(170, 170, 170, 0.35)';
       ctxBump.fillRect(px, py, pw, ph);
     }
   }
@@ -227,7 +229,7 @@ function makeDirtSet(isGravel: boolean, anisotropy: number): SurfaceMaterialMaps
   };
 }
 
-/** خامة التضاريس الصخرية الطبقية اليمنية */
+/** خامة الصخور الجبلية اليمنية بدرجات رمادية وترابية وطبقات واضحة */
 function makeTerrainSet(anisotropy: number): SurfaceMaterialMaps {
   const size = 512;
   const cCol = document.createElement('canvas');
@@ -240,47 +242,53 @@ function makeTerrainSet(anisotropy: number): SurfaceMaterialMaps {
   const ctxBump = cBump.getContext('2d')!;
   const ctxRough = cRough.getContext('2d')!;
 
-  ctxCol.fillStyle = '#9c7852';
+  ctxCol.fillStyle = '#80766c';
   ctxCol.fillRect(0, 0, size, size);
   ctxBump.fillStyle = '#7f7f7f';
   ctxBump.fillRect(0, 0, size, size);
-  ctxRough.fillStyle = '#f0f0f0';
+  ctxRough.fillStyle = '#f2f2f2';
   ctxRough.fillRect(0, 0, size, size);
 
-  // طبقات صخرية رسوبية وبركانية مائلة
-  for (let y = 0; y < size; y += 14) {
-    const shade = (Math.sin(y * 0.08) + Math.random() - 0.5) * 34;
-    const h = 10 + Math.random() * 14;
-    ctxCol.fillStyle = `rgba(${144 + shade}, ${108 + shade * 0.8}, ${72 + shade * 0.55}, 0.55)`;
+  // طبقات صخرية رسوبية وبركانية مائلة بدرجات رمادية وترابية
+  for (let y = 0; y < size; y += 12) {
+    const wave = Math.sin(y * 0.085);
+    const shade = (wave + (Math.random() - 0.5)) * 28;
+    const h = 8 + Math.random() * 14;
+    const isGreyLayer = Math.random() < 0.45;
+    if (isGreyLayer) {
+      ctxCol.fillStyle = `rgba(${114 + shade}, ${110 + shade}, ${106 + shade}, 0.62)`;
+    } else {
+      ctxCol.fillStyle = `rgba(${146 + shade}, ${118 + shade * 0.78}, ${88 + shade * 0.56}, 0.58)`;
+    }
     ctxCol.fillRect(0, y, size, h);
-    const b = 110 + shade * 1.8;
-    ctxBump.fillStyle = `rgba(${b}, ${b}, ${b}, 0.65)`;
+    const b = 108 + shade * 2.1;
+    ctxBump.fillStyle = `rgba(${b}, ${b}, ${b}, 0.72)`;
     ctxBump.fillRect(0, y, size, h);
   }
 
-  for (let i = 0; i < 8000; i++) {
+  for (let i = 0; i < 9500; i++) {
     const x = Math.random() * size;
     const y = Math.random() * size;
     const s = 2 + Math.random() * 7;
     const pick = Math.random();
-    if (pick < 0.35) {
-      ctxCol.fillStyle = 'rgba(98, 74, 52, 0.45)';
-      ctxBump.fillStyle = 'rgba(60, 60, 60, 0.45)';
-    } else if (pick < 0.72) {
-      ctxCol.fillStyle = 'rgba(182, 146, 102, 0.4)';
-      ctxBump.fillStyle = 'rgba(210, 210, 210, 0.4)';
+    if (pick < 0.34) {
+      ctxCol.fillStyle = 'rgba(78, 75, 72, 0.48)';
+      ctxBump.fillStyle = 'rgba(48, 48, 48, 0.52)';
+    } else if (pick < 0.68) {
+      ctxCol.fillStyle = 'rgba(166, 138, 102, 0.42)';
+      ctxBump.fillStyle = 'rgba(218, 218, 218, 0.44)';
     } else {
-      ctxCol.fillStyle = 'rgba(66, 56, 48, 0.38)';
-      ctxBump.fillStyle = 'rgba(40, 40, 40, 0.45)';
+      ctxCol.fillStyle = 'rgba(54, 52, 50, 0.4)';
+      ctxBump.fillStyle = 'rgba(32, 32, 32, 0.5)';
     }
     ctxCol.fillRect(x, y, s, s);
     ctxBump.fillRect(x, y, s, s);
   }
 
   return {
-    map: finalizeTexture(cCol, anisotropy, 22, 22, true),
-    bumpMap: finalizeTexture(cBump, anisotropy, 22, 22, false),
-    roughnessMap: finalizeTexture(cRough, anisotropy, 22, 22, false),
+    map: finalizeTexture(cCol, anisotropy, 24, 24, true),
+    bumpMap: finalizeTexture(cBump, anisotropy, 24, 24, false),
+    roughnessMap: finalizeTexture(cRough, anisotropy, 24, 24, false),
   };
 }
 
@@ -313,20 +321,24 @@ function makeYemeniHouseCanvas(darkStone: boolean): HTMLCanvasElement {
   ctx.fillRect(0, 212, size, 10);
 
   const drawWindow = (wx: number, wy: number) => {
-    ctx.fillStyle = '#f5eee2';
+    ctx.fillStyle = '#f5f2eb';
     ctx.fillRect(wx - 4, wy - 4, 34, 42);
     ctx.beginPath();
     ctx.arc(wx + 13, wy - 4, 17, Math.PI, 0);
     ctx.fill();
-    ctx.fillStyle = '#241d16';
+    // نوافذ وقمريات زرقاء مستوحاة من العمارة اليمنية في الصورة المرجعية
+    ctx.fillStyle = '#2d6fa8';
     ctx.fillRect(wx + 1, wy + 2, 24, 30);
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.fillRect(wx + 12, wy + 2, 2, 30);
+    ctx.fillRect(wx + 1, wy + 16, 24, 2);
     ctx.beginPath();
     ctx.arc(wx + 13, wy - 3, 12, Math.PI, 0);
-    ctx.fillStyle = '#c88c42';
+    ctx.fillStyle = '#4ea3e0';
     ctx.fill();
     ctx.beginPath();
-    ctx.arc(wx + 13, wy - 3, 7, Math.PI, 0);
-    ctx.fillStyle = '#f0dfa8';
+    ctx.arc(wx + 13, wy - 3, 6.5, Math.PI, 0);
+    ctx.fillStyle = '#dbeeff';
     ctx.fill();
   };
 
@@ -481,12 +493,43 @@ function makeFuelBannerCanvas(): HTMLCanvasElement {
   return c;
 }
 
-export function createProceduralTextures(anisotropy: number): ProceduralTextureSet {
+function imageToTexture(
+  img: HTMLImageElement,
+  anisotropy: number,
+  repeatX: number,
+  repeatY: number,
+): THREE.Texture {
+  const tex = new THREE.Texture(img);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(8, anisotropy);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createProceduralTextures(
+  anisotropy: number,
+  custom?: LoadedGameAssets,
+): ProceduralTextureSet {
   const asphalt = makeAsphaltSet(false, anisotropy);
   const wornAsphalt = makeAsphaltSet(true, anisotropy);
   const gravel = makeDirtSet(true, anisotropy);
   const dirt = makeDirtSet(false, anisotropy);
   const terrain = makeTerrainSet(anisotropy);
+
+  if (custom?.asphaltImg) {
+    asphalt.map = imageToTexture(custom.asphaltImg, anisotropy, 1, 1) as unknown as THREE.CanvasTexture;
+    wornAsphalt.map = imageToTexture(custom.asphaltImg, anisotropy, 1, 1) as unknown as THREE.CanvasTexture;
+  }
+  if (custom?.rockImg) {
+    terrain.map = imageToTexture(custom.rockImg, anisotropy, 24, 24) as unknown as THREE.CanvasTexture;
+  }
+  if (custom?.dirtImg) {
+    dirt.map = imageToTexture(custom.dirtImg, anisotropy, 1, 1) as unknown as THREE.CanvasTexture;
+    gravel.map = imageToTexture(custom.dirtImg, anisotropy, 1, 1) as unknown as THREE.CanvasTexture;
+  }
   const houseWall = finalizeTexture(makeYemeniHouseCanvas(false), anisotropy, 1, 1, true);
   const houseWallDark = finalizeTexture(makeYemeniHouseCanvas(true), anisotropy, 1, 1, true);
 

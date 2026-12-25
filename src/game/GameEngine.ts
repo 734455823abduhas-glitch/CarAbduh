@@ -11,6 +11,7 @@
 
 import * as THREE from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import type {LoadedGameAssets} from './assets';
 import {ProceduralAudio} from './audio';
 import {RoutePath, ROUTE_SPECS, type TerrainHit} from './routes';
 import {createProceduralTextures, type ProceduralTextureSet} from './textures';
@@ -275,6 +276,7 @@ export class YemenDriveEngine {
     container: HTMLElement,
     onHudUpdate: (snapshot: HudSnapshot) => void,
     onMinimapUpdate: (data: MinimapData) => void,
+    customAssets?: LoadedGameAssets,
   ) {
     this.container = container;
     this.onHudUpdate = onHudUpdate;
@@ -300,13 +302,13 @@ export class YemenDriveEngine {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xdcc3a6);
-    this.scene.fog = new THREE.FogExp2(0xdcc3a6, 0.0026);
+    this.scene.background = new THREE.Color(0xd8cbbd);
+    this.scene.fog = new THREE.FogExp2(0xd8cbbd, 0.0023);
 
     this.camera = new THREE.PerspectiveCamera(
       62,
       (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight),
-      0.12,
+      0.08,
       1150,
     );
 
@@ -338,7 +340,7 @@ export class YemenDriveEngine {
 
     this.scene.add(buildSkyDome());
 
-    this.textures = createProceduralTextures(this.renderer.capabilities.getMaxAnisotropy());
+    this.textures = createProceduralTextures(this.renderer.capabilities.getMaxAnisotropy(), customAssets);
     this.audio = new ProceduralAudio();
 
     this.scene.add(this.dustGroup, this.trafficGroup);
@@ -745,7 +747,7 @@ export class YemenDriveEngine {
       this.sunLight.shadow.mapSize.set(q === 'high' ? 2048 : 1024, q === 'high' ? 2048 : 1024);
       this.renderer.shadowMap.enabled = q !== 'low';
     }
-    this.scene.fog = new THREE.FogExp2(0xdcc3a6, q === 'low' ? 0.0036 : q === 'medium' ? 0.0026 : 0.002);
+    this.scene.fog = new THREE.FogExp2(0xd8cbbd, q === 'low' ? 0.0033 : q === 'medium' ? 0.0023 : 0.0018);
     this.rebuildWorld();
     this.rebuildVehicle();
     this.pushHudSnapshot(true);
@@ -1708,12 +1710,12 @@ export class YemenDriveEngine {
       const fwdX = -Math.sin(this.worldYaw);
       const fwdZ = -Math.cos(this.worldYaw);
       _camDesired.set(
-        this.worldX + fwdX * 0.65,
-        this.worldY + 1.62 + this.suspOffset * 0.35,
-        this.worldZ + fwdZ * 0.65,
+        this.worldX + fwdX * 0.68,
+        this.worldY + 1.66 + this.suspOffset * 0.32,
+        this.worldZ + fwdZ * 0.68,
       );
-      _camLook.copy(_camDesired).addScaledVector(_worldForward, 28);
-      _camLook.y -= 1.05;
+      _camLook.copy(_camDesired).addScaledVector(_worldForward, 32);
+      _camLook.y -= 0.85;
       this.camera.position.copy(_camDesired);
     } else if (this.cameraMode === 'hood') {
       _camDesired.copy(this.vehicleRig.hoodCamLocal);
@@ -1751,7 +1753,7 @@ export class YemenDriveEngine {
     }
 
     const speedRatio = Math.min(1, Math.abs(this.speedMs) / 36);
-    const baseFov = this.cameraMode === 'interior' ? 70 : this.cameraMode === 'hood' ? 68 : this.cameraMode === 'aerial' ? 56 : 60;
+    const baseFov = this.cameraMode === 'interior' ? 72 : this.cameraMode === 'hood' ? 68 : this.cameraMode === 'aerial' ? 56 : 60;
     this.camera.fov = THREE.MathUtils.damp(this.camera.fov, baseFov + speedRatio * 9, 5, dt);
     this.camera.updateProjectionMatrix();
     this.camera.lookAt(_camLook);

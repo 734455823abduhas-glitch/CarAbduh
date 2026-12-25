@@ -14,6 +14,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {CockpitOverlay} from './components/CockpitOverlay';
 import {DrivingHud} from './components/DrivingHud';
 import {TitleOverlay} from './components/TitleOverlay';
+import {loadGameAssets, type AssetProgress} from './game/assets';
 import {YemenDriveEngine} from './game/GameEngine';
 import {ROUTE_SPECS} from './game/routes';
 import type {
@@ -106,20 +107,44 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [minimap, setMinimap] = useState<MinimapData | null>(null);
   const [dismissRotate, setDismissRotate] = useState(false);
+  const [loadProgress, setLoadProgress] = useState<AssetProgress>({
+    percent: 0,
+    label: 'جارٍ تهيئة المحرك والأصول...',
+    ready: false,
+  });
+  const [cockpitPngUrl, setCockpitPngUrl] = useState<string | null>(null);
 
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
-    const engine = new YemenDriveEngine(
-      container,
-      (snapshot) => setHud(snapshot),
-      (mapData) => setMinimap(mapData),
-    );
-    engineRef.current = engine;
+    let cancelled = false;
+    let engine: YemenDriveEngine | null = null;
+
+    loadGameAssets((p) => {
+      if (!cancelled) {
+        setLoadProgress({
+          percent: Math.min(92, p.percent),
+          label: p.percent >= 100 ? 'جارٍ تشغيل محرك القيادة...' : p.label,
+          ready: false,
+        });
+      }
+    }).then((assets) => {
+      if (cancelled) return;
+      setCockpitPngUrl(assets.cockpitPngUrl);
+      engine = new YemenDriveEngine(
+        container,
+        (snapshot) => setHud(snapshot),
+        (mapData) => setMinimap(mapData),
+        assets,
+      );
+      engineRef.current = engine;
+      setLoadProgress({percent: 100, label: 'جاهز للانطلاق', ready: true});
+    });
 
     return () => {
-      engine.dispose();
+      cancelled = true;
+      engine?.dispose();
       engineRef.current = null;
     };
   }, []);
@@ -161,9 +186,32 @@ export default function App() {
         visible={hud.phase === 'playing' && hud.cameraMode === 'interior'}
         mirrorsEnabled={hud.mirrorsEnabled}
         steerVisual={hud.steerVisual}
+        cockpitPngUrl={cockpitPngUrl}
+        isWheelControl={hud.controlMode === 'wheel'}
+        onSteerChange={(s) => handleTouchControl({steerWheel: s})}
         registerMotionListener={handleRegisterMotion}
         onMirrorRects={handleMirrorRects}
       />
+
+      {/* شاشة تحميل الأصول مع نسبة التقدم */}
+      {!loadProgress.ready && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#18130e] p-6">
+          <div className="hud-surface-strong rounded-2xl p-6 max-w-sm w-full text-center space-y-4 border border-[#e3a740]/35">
+            <h1 className="text-xl font-extrabold text-[#faf0de]">محاكاة طرق اليمن</h1>
+            <p className="text-xs text-[#d6be98]">رحلة القبيطة والفرعيات</p>
+            <div className="w-full h-2.5 rounded-full bg-white/10 overflow-hidden">
+              <div
+                className="h-full bg-[#e3a740] transition-all duration-200 rounded-full"
+                style={{width: `${loadProgress.percent}%`}}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[11px] text-[#cbb89b]">
+              <span>{loadProgress.label}</span>
+              <span className="font-mono font-bold text-[#ffd27d] tabular-nums">{loadProgress.percent}%</span>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* شاشة البداية واختيار السيارة */}
       {hud.phase === 'title' && (

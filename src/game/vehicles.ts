@@ -30,9 +30,9 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
     halfWidth: 1.03,
     enginePitchBase: 0.82,
     gearMaxKmh: {1: 24, 2: 46, 3: 72, 4: 98, 5: 120},
-    bodyColor: 0xc8b28a, // بيج صحراوي كلاسيكي
-    stripeColor: 0x8b3a24,
-    stripeAccent: 0xd99b38,
+    bodyColor: 0xb7bdc2, // فضي ميتاليك كلاسيكي مطابق للصورة المرجعية
+    stripeColor: 0x9e231c, // ستيكر أحمر داكن
+    stripeAccent: 0xd9a134, // خط ذهبي/أسود تراثي
     wheelCount: 4,
     durability: 1.4,
   },
@@ -605,12 +605,14 @@ export function buildVehicleModel(
 
     // شاصي فولاذي ظاهر أسفل الهيكل
     addBox(width * 0.82, 0.24, len * 0.9, 0, bodyBaseY - 0.02, 0, darkMetalMat);
-    // سقف أبيض/كريمي كلاسيكي للشاص
-    addBox(width - 0.08, 0.1, 1.18, 0, bodyBaseY + 1.52, -0.52, new THREE.MeshStandardMaterial({color: 0xf4eee0, roughness: 0.4, metalness: 0.1}));
+    // سقف فضي متجانس مع هيكل الشاص المرجعي
+    addBox(width - 0.08, 0.1, 1.18, 0, bodyBaseY + 1.52, -0.52, paintMat);
 
-    // خطوط/ستيكرات جانبية تراثية (شاص لاندكروزر)
-    addBox(width + 0.02, 0.11, len * 0.86, 0, bodyBaseY + 0.48, 0.12, stripeMat, false);
-    addBox(width + 0.025, 0.05, len * 0.82, 0, bodyBaseY + 0.38, 0.12, stripeAccentMat, false);
+    // خطوط وستيكرات جانبية تراثية (أحمر + ذهبي + أسود/أبيض) مطابقة للشاص الفضي بالصورة
+    addBox(width + 0.018, 0.14, len * 0.88, 0, bodyBaseY + 0.5, 0.1, new THREE.MeshStandardMaterial({color: 0x201d1a, roughness: 0.45}), false);
+    addBox(width + 0.024, 0.08, len * 0.85, 0, bodyBaseY + 0.5, 0.1, stripeMat, false);
+    addBox(width + 0.028, 0.036, len * 0.82, 0, bodyBaseY + 0.42, 0.1, stripeAccentMat, false);
+    addBox(width + 0.028, 0.024, len * 0.78, 0, bodyBaseY + 0.56, 0.1, new THREE.MeshStandardMaterial({color: 0xf4f2ed, roughness: 0.4}), false);
 
     // رفارف جانبية سوداء مقوسة بارزة
     addBox(width + 0.16, 0.18, 1.08, 0, bodyBaseY + 0.3, -1.52, darkMetalMat, false);
@@ -669,9 +671,14 @@ export function buildVehicleModel(
     addBox(0.76, 0.36, 0.68, -0.34, bodyBaseY + 0.95, 0.68, new THREE.MeshStandardMaterial({color: 0x5c6855, roughness: 0.76}));
     addBox(0.42, 0.32, 0.38, 0.44, bodyBaseY + 0.92, 0.62, new THREE.MeshStandardMaterial({color: 0x993326, roughness: 0.5}));
 
-    const spare = createRealisticWheel(wRadius * 0.88, wWidth * 0.88, true);
-    spare.rotation.y = Math.PI / 2;
-    spare.position.set(0, bodyBaseY + 1.08, 0.28);
+    // شبك حماية خلف الغمارة + إطار احتياطي عمودي ظاهر كما في الصورة المرجعية
+    for (const px of [-width * 0.38, -width * 0.19, 0, width * 0.19, width * 0.38]) {
+      addBox(0.05, 0.62, 0.05, px, bodyBaseY + 1.24, 0.08, paintMat);
+    }
+    addBox(width - 0.16, 0.06, 0.06, 0, bodyBaseY + 1.53, 0.08, paintMat);
+    const spare = createRealisticWheel(wRadius * 0.94, wWidth * 0.92, true);
+    spare.rotation.z = 0;
+    spare.position.set(0, bodyBaseY + 1.16, 0.34);
     bodyGroup.add(spare);
 
     // مصابيح الفرامل والرجوع الخلفية

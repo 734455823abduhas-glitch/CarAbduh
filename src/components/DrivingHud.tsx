@@ -537,7 +537,7 @@ export function DrivingHud({
         {/* أسفل اليسار: التوجيه (مقود/إمالة/أسهم) + شريط الغيارات العادي + بوري */}
         <div className="pointer-events-auto flex flex-col items-start gap-1">
           <div className="flex items-end gap-1.5">
-            {hud.controlMode === 'wheel' && (
+            {hud.controlMode === 'wheel' && hud.cameraMode !== 'interior' && (
               <SteeringWheel
                 value={hud.steerVisual}
                 onChange={(s) => onTouchControl({steerWheel: s})}
